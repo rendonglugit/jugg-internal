@@ -12,6 +12,7 @@ import java.io.IOException
 import java.net.BindException
 import java.net.InetSocketAddress
 import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
 
 /**
  * McpLocalServer hosts the local MCP HTTP endpoint, validates protocol headers, and routes JSON-RPC requests to tool handlers.
@@ -28,6 +29,7 @@ object McpLocalServer {
     private val SUPPORTED_PROTOCOL_VERSIONS = setOf("2025-06-18", "2025-11-25")
 
     private var server: HttpServer? = null
+    private var executor: ExecutorService? = null
     private var actualPort: Int = PORT_START
     private val gson = Gson()
 
@@ -42,10 +44,11 @@ object McpLocalServer {
         var lastException: IOException? = null
         for (port in PORT_START..PORT_END) {
             try {
-                server = HttpServer.create(InetSocketAddress(port), 0)
+                server = HttpServer.create(InetSocketAddress("127.0.0.1", port), 0)
                 server?.let { httpServer ->
                     httpServer.createContext(CONTEXT_PATH, McpRequestHandler())
-                    httpServer.executor = Executors.newFixedThreadPool(4)
+                    executor = Executors.newFixedThreadPool(4)
+                    httpServer.executor = executor
                     httpServer.start()
                     actualPort = port
                     logger.debug("start: MCP Local Server started on port $port")
@@ -69,6 +72,8 @@ object McpLocalServer {
         server?.let { httpServer ->
             httpServer.stop(0)
             server = null
+            executor?.shutdownNow()
+            executor = null
             logger.debug("MCP Local Server stopped")
         }
     }
@@ -88,6 +93,15 @@ object McpLocalServer {
     private class McpRequestHandler : HttpHandler {
         override fun handle(exchange: HttpExchange) {
             try {
+                val host = exchange.requestHeaders.getFirst("Host")
+                val allowedHosts = setOf("localhost", "127.0.0.1").flatMap {
+                    listOf(it, "$it:${exchange.localAddress.port}")
+                }
+                if (!exchange.remoteAddress.address.isLoopbackAddress ||
+                    exchange.requestHeaders.containsKey(HEADER_ORIGIN) || host !in allowedHosts) {
+                    exchange.sendResponseHeaders(403, -1)
+                    return
+                }
 
                 when (exchange.requestMethod) {
                     "GET" -> handleGetRequest(exchange)
@@ -118,22 +132,12 @@ object McpLocalServer {
         }
 
         /**
-         * Handles CORS preflight OPTIONS requests by returning allowed methods and headers.
+         * Advertises supported methods to local non-browser clients.
          */
         private fun handleOptionsRequest(exchange: HttpExchange) {
-            logger.debug("[MCP][OPTIONS] ${exchange.requestURI}")
+            logger.debug("[MCP] Local OPTIONS request")
             exchange.responseHeaders.add("Allow", "OPTIONS, POST")
             sendNoBodyResponse(exchange, 204)
-        }
-
-        /**
-         * Adds CORS headers to the response to allow cross-origin requests.
-         */
-        private fun addCorsHeaders(exchange: HttpExchange, origin: String) {
-            exchange.responseHeaders.add("Access-Control-Allow-Origin", origin)
-            exchange.responseHeaders.add("Access-Control-Allow-Methods", "OPTIONS, POST")
-            exchange.responseHeaders.add("Access-Control-Allow-Headers", "$HEADER_CONTENT_TYPE, $HEADER_MCP_PROTOCOL_VERSION")
-            exchange.responseHeaders.add("Access-Control-Max-Age", "86400")
         }
 
         private fun handlePostRequest(exchange: HttpExchange) {
@@ -151,7 +155,7 @@ object McpLocalServer {
             }
 
             val requestBody = exchange.requestBody.bufferedReader().use { it.readText() }
-            logger.debug("[MCP][IN ] $requestBody")
+            logger.debug("[MCP] Received local request")
 
             if (requestBody.isBlank()) {
                 val errorResponse = McpJsonRpcResponse(
@@ -222,7 +226,7 @@ object McpLocalServer {
         }
 
         private fun sendMethodNotAllowed(exchange: HttpExchange) {
-            logger.debug("[MCP] Method Not Allowed: ${exchange.requestMethod} ${exchange.requestURI}, headers=${exchange.requestHeaders}")
+            logger.debug("[MCP] Method not allowed: ${exchange.requestMethod}")
             val errorResponse = McpJsonRpcResponse(
                 error = McpJsonRpcError(
                     code = McpJsonRpc.ErrorCode.MethodNotFound,
@@ -235,18 +239,14 @@ object McpLocalServer {
 
         private fun sendNoBodyResponse(exchange: HttpExchange, statusCode: Int) {
             logger.debug("[MCP][OUT][$statusCode] <empty>")
-            val origin = exchange.requestHeaders.getFirst(HEADER_ORIGIN) ?: "*"
-            addCorsHeaders(exchange, origin)
             exchange.sendResponseHeaders(statusCode, -1)
         }
 
         private fun sendJsonResponse(exchange: HttpExchange, statusCode: Int, response: McpJsonRpcResponse) {
             val responseJson = gson.toJson(response)
-            logger.debug("[MCP][OUT][${statusCode}] $responseJson")
+            logger.debug("[MCP] Response status: $statusCode")
             val responseBytes = responseJson.toByteArray(Charsets.UTF_8)
 
-            val origin = exchange.requestHeaders.getFirst(HEADER_ORIGIN) ?: "*"
-            addCorsHeaders(exchange, origin)
             exchange.responseHeaders.add(HEADER_CONTENT_TYPE, "application/json")
             exchange.sendResponseHeaders(statusCode, responseBytes.size.toLong())
             exchange.responseBody.use { os ->

@@ -12,6 +12,7 @@ import org.junit.rules.TemporaryFolder
 import java.sql.DriverManager
 import kotlin.test.assertEquals
 
+@org.junit.Ignore("Outbound capability removed; rejection is covered by InternalPrivacyTest")
 class JuggServerTest {
 
     @get:Rule

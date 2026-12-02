@@ -15,7 +15,7 @@ object JuggHotUpdateManager {
 
     private val hotUpdateFlag = File(hotUpdateDir, "first_update_flag")
 
-    val isHotUpdateAvailable: Boolean get() = loadListFile.exists()
+    val isHotUpdateAvailable: Boolean get() = false
 
     val isEmbeddedUpdated: Boolean get() {
         if (cacheEmbeddedBuildTime.isEmpty()) {

@@ -20,7 +20,7 @@ class ReportIssueDialog(
     candidates: List<IssueReportCandidate>,
     private val uploadUrl: String,
 ) : DialogWrapper(true) {
-    private val saveLocallyCheckBox = JCheckBox("Save locally without uploading")
+    private val saveLocallyCheckBox = JCheckBox("Save locally only", true).apply { isEnabled = false }
     private val candidateCheckBoxes = candidates.sortedBy { it.displayPriority() }.associateWith { candidate ->
         JCheckBox(
             "${candidate.path}  (${formatFileSize(candidate.entry.size)})",
@@ -28,12 +28,12 @@ class ReportIssueDialog(
         ).apply { isEnabled = !candidate.isJuggLog() }
     }
 
-    val isSaveLocally: Boolean get() = saveLocallyCheckBox.isSelected
+    val isSaveLocally: Boolean get() = true
     val selectedPaths: Set<String>
         get() = candidateCheckBoxes.filterValues { it.isSelected }.keys.map { it.path }.toSet()
 
     init {
-        title = "Report Jugg Issue"
+        title = "Export Local Diagnostics"
         saveLocallyCheckBox.addActionListener { updateOkButtonText() }
         updateOkButtonText()
         init()
@@ -50,8 +50,7 @@ class ReportIssueDialog(
         }
         panel.add(
             JLabel("<html>The following runtime logs have been redacted and will be used to analyze your issue." +
-                    "<br>Upload destination: <b>$uploadUrl</b>" +
-                    "<br>Selected diagnostics will be uploaded only to this address.</html>"),
+                    "<br>Selected diagnostics will be saved locally. Upload is disabled in this internal build.</html>"),
             BorderLayout.NORTH,
         )
         panel.add(JScrollPane(entries), BorderLayout.CENTER)
@@ -82,6 +81,6 @@ class ReportIssueDialog(
     }
 
     private fun updateOkButtonText() {
-        setOKButtonText(if (saveLocallyCheckBox.isSelected) "Create Diagnostics Bundle" else "Upload logs")
+        setOKButtonText("Create Local Diagnostics Bundle")
     }
 }

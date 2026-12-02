@@ -1,0 +1,26 @@
+// Keep the internal distribution local and require reviewed inputs before packaging.
+allprojects {
+    plugins.withId('org.jetbrains.intellij') {
+        intellij.downloadSources = false
+    }
+}
+
+def privacyCheck = tasks.register('verifyInternalPrivacy', Exec) {
+    workingDir rootDir
+    commandLine 'python3', 'internal/manage.py', 'audit'
+}
+
+gradle.projectsEvaluated {
+    project(':main').tasks.named('jar').configure { dependsOn privacyCheck }
+    project(':idea').tasks.named('buildPlugin').configure { dependsOn privacyCheck }
+}
+
+gradle.taskGraph.whenReady { graph ->
+    def forbidden = graph.allTasks.findAll {
+        it.name.toLowerCase(Locale.ROOT).matches('(publish|upload).*') ||
+                it.name in ['buildPluginInternal', 'prepareInternalServers', 'validateInternalServers']
+    }
+    if (!forbidden.isEmpty()) {
+        throw new GradleException("Publishing and backend-enabled packaging are disabled: ${forbidden*.path}")
+    }
+}

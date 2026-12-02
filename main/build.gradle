@@ -216,6 +216,9 @@ dependencies {
 }
 
 tasks.withType(Test).configureEach {
+    if (name == 'internalPrivacyTest') {
+        return
+    }
     inputs.files(fileTree('src/test/assets/arouter-ksp')).withPropertyName('arouterKspFixture')
     inputs.files(configurations.kspTestCompiler, configurations.kspTestRuntime1,
             configurations.kspTestRuntime2, configurations.kspTestProcessorDependencies)
@@ -251,5 +254,36 @@ tasks.withType(Test).configureEach {
     // Extra heap for external-project benchmark runs with large source trees.
     if (System.getProperty("benchmark.project.dir")) {
         maxHeapSize = "6g"
+    }
+}
+
+sourceSets {
+    internalPrivacy {
+        kotlin {
+            srcDir 'src/test/java'
+            include '**/privacy/*.kt', '**/diagnostics/IssueReportBundleBuilderTest.kt'
+        }
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
+configurations.internalPrivacyImplementation.extendsFrom configurations.testImplementation
+configurations.internalPrivacyRuntimeOnly.extendsFrom configurations.testRuntimeOnly
+
+tasks.named('compileInternalPrivacyKotlin').configure {
+    kotlinOptions.jvmTarget = '11'
+    kotlinOptions.freeCompilerArgs = ['-Xskip-metadata-version-check']
+}
+
+tasks.register('internalPrivacyTest', Test) {
+    description = 'Runs internal privacy and local diagnostics regressions without unrelated compiler fixtures.'
+    group = 'verification'
+    dependsOn 'internalPrivacyClasses'
+    testClassesDirs = sourceSets.internalPrivacy.output.classesDirs
+    classpath = sourceSets.internalPrivacy.runtimeClasspath
+    filter {
+        includeTestsMatching 'com.sickworm.intellij.jugg.privacy.*'
+        includeTestsMatching '*IssueReportBundleBuilderTest'
     }
 }

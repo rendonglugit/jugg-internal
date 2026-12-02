@@ -1,8 +1,8 @@
 <idea-plugin
     require-restart="true"
 >
-    <id>com.sickworm.jugg</id>
-    <name>Jugg</name>
+    <id>com.sickworm.jugg.internal</id>
+    <name>Jugg Internal</name>
     <vendor email="ch.operation@gmail.com" url="https://sickworm.com">sickworm</vendor>
     <idea-version since-build="211.7628.21" />
 
@@ -23,6 +23,7 @@
     <depends>org.jetbrains.android</depends>
     <depends optional="true" config-file="androidstudio-config.xml">com.intellij.modules.androidstudio</depends>
     <incompatible-with>com.sickworm.intellij.jugg</incompatible-with>
+    <incompatible-with>com.sickworm.jugg</incompatible-with>
 
     <applicationListeners>
         <listener
@@ -99,8 +100,8 @@
 
         <action id="jugg.ReportIssueAction"
                 class="com.sickworm.intellij.jugg.ide.ui.ReportIssueAction"
-                text="Report Jugg Issue"
-                description="Report Jugg Issue"
+                text="Export Local Jugg Diagnostics"
+                description="Export redacted diagnostics locally"
                 icon="/res/icons/run_configuration.svg"
         >
         </action>

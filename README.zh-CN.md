@@ -1,3 +1,5 @@
+> **内部隐私版：** 安装、隐私改动、官方同步与重复编译见 [internal/README.md](internal/README.md)。
+
 <p align="left">
   <a href="./README.md">English</a> | <strong>简体中文</strong>
 </p>
