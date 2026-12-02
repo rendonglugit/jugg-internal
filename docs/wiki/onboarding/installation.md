@@ -11,6 +11,8 @@ tags:
 
 Jugg is distributed as an Android Studio plugin and requires no modifications to existing project code or `build.gradle` scripts. After installing and restarting the IDE, Jugg automatically creates a Jugg Run Configuration for each Android App module once Gradle Sync completes.
 
+This repository delivers **Jugg Internal**. Disable or uninstall official Jugg, then use Settings → Plugins → gear → Install Plugin from Disk to install the internal ZIP and restart. Updates require a newly reviewed and built internal ZIP; Marketplace and in-plugin updates are disabled. The compatibility table below still applies; official-channel installation sections are upstream product references.
+
 ## 1. Environment requirements & compatibility matrix
 
 Before installing, ensure your development environment meets the following requirements:

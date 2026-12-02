@@ -239,14 +239,13 @@ class JuggControlPanel(
         name = "quickActions"
         add(actionGroup("Build",
             actionLink("Fallback to Gradle", controller::fullGradleBuild),
-            actionLink("Clear Jugg Build", controller::resetJuggCache),
-            actionLink("Exec remote CMD", controller::runRemoteCommand)))
+            actionLink("Clear Jugg Build", controller::resetJuggCache)))
         add(actionGroup("Device",
             actionLink("Restart App", controller::restartApp),
             actionLink("Clear app data", controller::cleanAndReinstall)))
         add(actionGroup("Jugg Plugin",
             actionLink("Ask AI", controller::askAi),
-            actionLink("Report Issue", controller::reportIssue),
+            actionLink("Export local diagnostics", controller::reportIssue),
             actionLink("Check updates", controller::checkUpdates),
             actionLink("Install CLI & Skill", controller::installSkills)))
     }

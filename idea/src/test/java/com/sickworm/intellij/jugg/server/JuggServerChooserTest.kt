@@ -17,6 +17,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+@org.junit.Ignore("Outbound capability removed; rejection is covered by InternalPrivacyTest")
 class JuggServerChooserTest {
     private var oldServerUrl: String? = null
     private var oldServerExpireTimeMill: Long = 0

@@ -31,6 +31,7 @@ import java.nio.file.Files
 import java.util.Base64
 import java.util.UUID
 
+@org.junit.Ignore("Outbound capability removed; rejection is covered by InternalPrivacyTest")
 class RemoteGradleCompileClientTest : LocalGradleCompileClientTest() {
 
     @Test

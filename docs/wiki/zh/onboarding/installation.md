@@ -11,6 +11,8 @@ tags:
 
 Jugg 以 Android Studio 插件形式提供，无需修改工程现有代码或 `build.gradle` 配置。安装并重启 IDE 后，在 Gradle Sync 完成时会自动为工程中的 Android App 模块生成 Jugg 运行配置。
 
+本仓库交付 **Jugg Internal**。请先禁用或卸载官方 Jugg，再通过 Settings → Plugins → 齿轮 → Install Plugin from Disk 安装内部构建的 ZIP 并重启。更新通过重新审计、编译与安装内部 ZIP 完成；Marketplace 和插件内更新均已禁用。下文兼容性表仍适用，官方渠道安装段落仅供上游产品参考。
+
 ## 1. 环境准备与兼容性要求
 
 在安装前，请确认你的本地开发环境符合以下要求：

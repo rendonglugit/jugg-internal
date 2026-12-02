@@ -8,6 +8,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
 
+@org.junit.Ignore("Outbound capability removed; rejection is covered by InternalPrivacyTest")
 class PublicUpdateCheckerTest {
 
     @Test

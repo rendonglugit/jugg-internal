@@ -14,6 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
+@org.junit.Ignore("Outbound capability removed; rejection is covered by InternalPrivacyTest")
 class IssueReportUploaderTest {
     @get:Rule val temp = TemporaryFolder()
 

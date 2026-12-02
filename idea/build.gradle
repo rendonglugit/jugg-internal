@@ -108,10 +108,11 @@ def generateThirdPartySourceInfo = tasks.register('generateThirdPartySourceInfo'
 Jugg plugin version: `${version}`
 Source revision: `${sourceRevision}`
 
-The complete source tree for this distribution, including `third_party/sources`, is available at:
+The complete modified source tree, including `third_party/sources`, is supplied alongside this ZIP:
 
-- Archive: ${thirdPartyRepositoryUrl}/archive/${sourceRevision}.tar.gz
-- Third-party sources: ${thirdPartyRepositoryUrl}/tree/${sourceRevision}/third_party/sources
+- Internal source archive: `jugg-internal-source.tar.gz`
+- Upstream project: ${thirdPartyRepositoryUrl}
+- Internal maintenance instructions: `internal/README.md`
 
 `SOURCE_SHA256SUMS` records the expected SHA-256 values of the redistributed third-party source files.
 """, 'UTF-8')
@@ -244,7 +245,7 @@ def verifyThirdPartyCompliance = tasks.register('verifyThirdPartyCompliance') {
             def sourceInfo = zip.getInputStream(zip.getEntry('jugg/third_party/SOURCE.md'))
                     .getText('UTF-8')
             if (!sourceInfo.contains("Source revision: `${sourceRevision}`") ||
-                    !sourceInfo.contains("${thirdPartyRepositoryUrl}/archive/${sourceRevision}.tar.gz")) {
+                    !sourceInfo.contains('jugg-internal-source.tar.gz')) {
                 throw new GradleException('Packaged third-party source reference does not match HEAD')
             }
 
@@ -379,14 +380,8 @@ runPluginVerifier {
     ]
 }
 
-publishPlugin {
-    def publishToken = (System.getenv("JETBRAINS_MARKETPLACE_TOKEN") ?:
-            System.getenv("JETBRAINS_TOKEN") ?:
-            System.getenv("ORG_GRADLE_PROJECT_intellijPublishToken") ?:
-            project.findProperty("intellijPublishToken"))?.toString()?.trim()
-    if (publishToken) {
-        token = publishToken
-    }
+tasks.named('publishPlugin').configure {
+    enabled = false
 }
 
 FileUtils.copyDirectory(file("${rootProject.rootDir}/change_log") , file("src/main/resources/change_log"))

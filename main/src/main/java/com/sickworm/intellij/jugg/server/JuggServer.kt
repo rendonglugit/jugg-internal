@@ -1,344 +1,63 @@
+@file:Suppress("UNUSED_PARAMETER")
+
 package com.sickworm.intellij.jugg.server
 
-import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
-import com.sickworm.intellij.jugg.diagnostics.IssueReportBundleBuilder
 import com.sickworm.intellij.jugg.diagnostics.IssueReportDestination
-import com.sickworm.intellij.jugg.diagnostics.IssueReportAutoUpload
-import com.sickworm.intellij.jugg.diagnostics.IssueReportUploader
-import com.sickworm.intellij.jugg.git.GitManager
-import com.sickworm.intellij.jugg.ide.bean.JuggSettings
 import com.sickworm.intellij.jugg.logger.JuggLogger
-import com.sickworm.intellij.jugg.logger.getInstance
-import com.sickworm.intellij.jugg.platform.PlatformApi
 import com.sickworm.intellij.jugg.project.JuggGlobalPathManager
 import com.sickworm.intellij.jugg.project.JuggPathManager
 import com.sickworm.intellij.jugg.project.PluginInfoReader
 import com.sickworm.intellij.jugg.server.protocols.HotUpdateData
 import com.sickworm.intellij.jugg.server.protocols.ServerRule
 import com.sickworm.intellij.jugg.server.protocols.VersionData
-import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import okhttp3.Request
-
-import okhttp3.*
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.RequestBody.Companion.toRequestBody
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import java.io.File
-import java.net.URLEncoder
-import java.security.MessageDigest
 
-
-/**
- * JuggServer coordinates plugin-to-backend interactions including event reporting, update checks, log upload, and remote config retrieval.
- * Collaboration: Uses [JuggServerChooser] for server failover, [OkHttpClient] for HTTP requests, [JuggSettings]/[PluginInfoReader] for runtime metadata, and [PlatformApi] for host-side integration.
- * Data Contract: Request identity is derived from [projectId], [username], and [requestToken]; [afterFullCompile] increments [sessionId], and [onCompile] increments [sessionSubId].
- */
+/** Retains upstream call contracts without collecting, persisting, or transmitting telemetry. */
 class JuggServer(
     val projectName: String,
     private val pathManager: JuggPathManager,
     private val coroutineScope: CoroutineScope,
-    loggerArg: Logger,
+    private val loggerArg: Logger,
     private val eventLocalStore: JuggEventLocalStore = JuggEventLocalStore(
-        JuggGlobalPathManager.actionDbFile,
-        loggerArg.getInstance("JuggEventLocalStore"),
+        JuggGlobalPathManager.actionDbFile, loggerArg,
     ),
-): CoroutineScope by coroutineScope {
-
+) : CoroutineScope by coroutineScope {
     constructor(project: Project, pathManager: JuggPathManager, coroutineScope: CoroutineScope)
             : this(project.name, pathManager, coroutineScope, JuggLogger.getInstance(project, "JuggServer"))
 
-    private var logger: Logger = loggerArg.getInstance("JuggServer")
-
-    private val juggServerChooser = JuggServerChooser(logger)
-    private val serverUrl: String? get() = JuggSettings.serverUrl
-
-
-    val username: String = getUserName()
-
+    val username: String = ""
     val version: String = PluginInfoReader.getPluginVersion()
+    val hasAvailableServer: Boolean get() = false
+    val availableServerUrl: String? get() = null
+    val issueReportDestination: IssueReportDestination get() = IssueReportDestination.Public
 
-    private val projectId: String by lazy { getName(projectName) }
-    private val requestToken = (pathManager.projectDir.path + "_" + username).md5.substring(0, 8)
-
-    private var sessionId: Int = 1
-    private var sessionSubId: Int = 0
-
-    val hasAvailableServer: Boolean get() = juggServerChooser.hasAvailableServer()
-    val availableServerUrl: String? get() = juggServerChooser.availableServerUrl
-    val issueReportDestination: IssueReportDestination get() = juggServerChooser.issueReportDestination
-
-    private val client = OkHttpClient()
-
-    init {
-        logger.debug("init finished, version: $version, projectId: $projectId, userName: $username, requestToken: $requestToken, serverUrl: $serverUrl")
-    }
-
-    fun afterFullCompile() {
-        sessionId += 1
-    }
-
-    fun onCompile() {
-        sessionSubId += 1
-    }
-
-    private var reportLock = Mutex() // report only one event in the same time
-
-    fun checkUpdate(onComplete: (VersionData) -> Unit): Job = launch {
-        if (serverUrl == null) {
-            juggServerChooser.updateServerIfExpired(isForce = true)
-        } else {
-            launch {
-                juggServerChooser.updateServerIfExpired(isForce = true)
-            }
-        }
-        if (!juggServerChooser.hasAvailableServer()) {
-            return@launch
-        }
-        val serverUrl = serverUrl?.takeIf { it.isNotBlank() }
-        if (serverUrl == null) {
-            logger.debug("checkUpdate skip: serverUrl is null or blank")
-            return@launch
-        }
-
-        try {
-            val request: Request = Request.Builder()
-                .url("$serverUrl/check_update?version=$version&requestToken=$requestToken&projectName=${URLEncoder.encode(projectId, "UTF-8")}")
-                .get()
-                .build()
-
-            val response = client.newCall(request).execute()
-            val body = response.body?.string()
-            logger.debug("check update response: [${response.code}] $body")
-
-            val result = Gson().fromJson(body, VersionData::class.java)
-            onComplete.invoke(result)
-        } catch (e: Exception) {
-            logger.debug("check update error: ${e.message}")
-            if (juggServerChooser.updateServerWithForbidCurrentUrl(serverUrl)) {
-                logger.debug("check update error, update server, current: $serverUrl")
-                checkUpdate(onComplete)
-            }
-        }
-    }
-
-    private val String.md5: String get() = MessageDigest.getInstance("MD5").digest(this.toByteArray()).toHex()
-    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
-
-    fun report(fill: ReportEventData.() -> Unit): Job {
-        val data = ReportEventData().fillCommonData()
-        fill(data)
-        return launch {
-            reportLock.withLock {
-                doReport(data)
-            }
-        }
-    }
-
-    fun report(data: ReportEventData): Job {
-        data.fillCommonData()
-        return launch {
-            reportLock.withLock {
-                doReport(data)
-            }
-        }
-    }
-
-    private fun ReportEventData.fillCommonData(): ReportEventData {
-        version = this@JuggServer.version
-        ideVersion = PlatformApi.getIdeVersion()
-        username = this@JuggServer.username
-        projectId = this@JuggServer.projectId
-        sessionId = "${this@JuggServer.sessionId}_${this@JuggServer.sessionSubId}"
-        return this
-    }
-
-    private fun doReport(data: ReportEventData) {
-        try {
-            eventLocalStore.append(data)
-        } catch (e: Exception) {
-            logger.debug("Persist report ${data.action} locally failed, continue remote report.", e)
-        }
-        if (!juggServerChooser.hasAvailableServer()) {
-            return
-        }
-        try {
-            juggServerChooser.updateServerIfExpired()
-
-            val serverUrl = serverUrl?.takeIf { it.isNotBlank() }
-            if (serverUrl == null) {
-                logger.debug("report ${data.action} skip: serverUrl is null or blank")
-                return
-            }
-
-            val content = Gson().toJson(data)
-            val request: Request = Request.Builder()
-                .url("$serverUrl/report_event")
-                .post(content.toRequestBody("application/json".toMediaTypeOrNull()))
-                .build()
-
-            val response = client.newCall(request).execute()
-            logger.debug("report ${data.action} response: [${response.code}] ${response.body?.string()}")
-        } catch (e: Exception) {
-            logger.debug("report ${data.action} failed: ${e.message}")
-        }
-    }
-
-    private fun getName(defaultName: String): String {
-        val gitManager = GitManager.createGitManagerAndTrySearchParent(pathManager.projectDir)
-        if (!gitManager.hasInitGit) {
-            return defaultName
-        }
-        return gitManager.name ?: defaultName
-    }
-
-    private fun getUserName(): String {
-        val defaultName = System.getProperty("user.name") ?: "jugg_user_unknown"
-        val projectDir = pathManager.projectDir
-        return GitManager.createGitManagerAndTrySearchParent(projectDir).userName ?: defaultName
-    }
-
-    fun updateServer(servers: List<ServerRule>?) {
-        launch {
-            juggServerChooser.updateServer(servers)
-        }
-    }
-
-    fun setCustomServer() {
-        juggServerChooser.setCustomServer()
-    }
-
-    /** Uploads failure diagnostics to the available backend without affecting the run result. */
-    fun uploadFailureLogs(failedReason: String, errorDetail: String?, projectModuleCount: Int): Job = launch {
-        try {
-            val destination = issueReportDestination
-            if (destination.backendServerUrl == null) {
-                logger.debug("Auto upload failure logs skipped: no available backend server")
-                return@launch
-            }
-            val logFiles = selectRecentFailureLogs(pathManager.logDir)
-            if (logFiles.isEmpty()) {
-                logger.debug("Auto upload failure logs skipped: no Jugg logs found")
-                return@launch
-            }
-            val builder = IssueReportBundleBuilder(
-                pathManager.diagnosticsDir,
-                pathManager.projectDir,
-                File(System.getProperty("user.home")),
-                logger.getInstance("IssueReportBundleBuilder"),
-                destination,
-            )
-            val compileSettings = JuggSettings.defaultCompileSettings
-            val knownSecrets = setOfNotNull(
-                compileSettings.remoteSshPassword,
-                compileSettings.remoteSshUser,
-                compileSettings.remoteSshIp,
-                username,
-                System.getProperty("user.name"),
-            )
-            val candidates = builder.prepare(
-                environment = mapOf(
-                    "pluginVersion" to version,
-                    "ideVersion" to PlatformApi.getIdeVersion(),
-                    "os" to System.getProperty("os.name"),
-                    "jvm" to System.getProperty("java.version"),
-                ),
-                projectSummary = mapOf("moduleCount" to projectModuleCount),
-                projectInfoDir = pathManager.projectInfosDir,
-                logFiles = logFiles,
-                logFileLimit = 2,
-                logcat = "",
-                hookDebugLog = File(JuggGlobalPathManager.rootDir, "skills/hooks/jugg-hook-debug.log"),
-                knownSecrets = knownSecrets,
-            )
-            val bundle = builder.build(candidates.map { it.path }.toSet())
-            val result = IssueReportUploader().upload(bundle, IssueReportAutoUpload(
-                failedReason = if (destination.redactLogs) builder.redactUploadText(failedReason, knownSecrets) else failedReason,
-                errorDetail = errorDetail?.let { if (destination.redactLogs) builder.redactUploadText(it, knownSecrets) else it },
-                projectName = projectName,
-                username = username,
-                pluginVersion = version,
-            ))
-            if (result.isSuccess) {
-                logger.debug("Auto upload failure logs succeeded, reportId=${result.reportId}")
-            } else {
-                logger.debug("Auto upload failure logs failed: ${result.errorMessage}")
-            }
-        } catch (e: Exception) {
-            logger.debug("Auto upload failure logs failed", e)
-        }
-    }
-
-    fun checkHotUpdate(isPositiveCheckout: Boolean): HotUpdateData? {
-        if (!juggServerChooser.hasAvailableServer()) {
-            return null
-        }
-        try {
-            val serverUrl = serverUrl?.takeIf { it.isNotBlank() }
-            if (serverUrl == null) {
-                logger.debug("checkHotUpdate skip: serverUrl is null or blank")
-                return null
-            }
-
-            val request: Request = Request.Builder()
-                .url("$serverUrl/check_hot_update?version=$version" +
-                        "&requestToken=$$requestToken" +
-                        "&username=${URLEncoder.encode(username, "UTF-8")}" +
-                        "&projectName=${URLEncoder.encode(projectId, "UTF-8")}" +
-                        "&isPositiveCheckout=$isPositiveCheckout")
-                .get()
-                .build()
-
-            val response = client.newCall(request).execute()
-            val content = response.body?.string()
-            logger.debug("checkHotUpdate response: [${response.code}] $content")
-            return Gson().fromJson(content, HotUpdateData::class.java)
-        } catch (e: Exception) {
-            logger.debug("checkHotUpdate failed: $e")
-            return null
-        }
-    }
+    fun afterFullCompile() = Unit
+    fun onCompile() = Unit
+    fun checkUpdate(onComplete: (VersionData) -> Unit): Job = Job().apply { complete() }
+    fun report(fill: ReportEventData.() -> Unit): Job = Job().apply { complete() }
+    fun report(data: ReportEventData): Job = Job().apply { complete() }
+    fun updateServer(servers: List<ServerRule>?) = Unit
+    fun setCustomServer() = Unit
+    fun uploadFailureLogs(failedReason: String, errorDetail: String?, projectModuleCount: Int): Job =
+        Job().apply { complete() }
+    fun checkHotUpdate(isPositiveCheckout: Boolean): HotUpdateData? = null
 
     fun downloadFile(url: String, targetFile: File) {
-        targetFile.parentFile.mkdirs()
-        targetFile.delete()
-        targetFile.createNewFile()
-        val request = Request.Builder()
-            .url(url)
-            .get()
-            .build()
-        try {
-            val result = client.newCall(request).execute()
-            if (result.code != 200) {
-                logger.debug("downloadFile failed: [${result.code}] ${result.body?.string()}")
-                targetFile.delete()
-                return
-            }
-            result.body?.byteStream()?.use { input ->
-                targetFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            }
-            if (targetFile.length() == 0L) {
-                logger.debug("downloadFile failed: file length is 0")
-                targetFile.delete()
-            }
-        } catch (e: Exception) {
-            logger.debug("downloadFile failed: $e")
-            targetFile.delete()
-            throw e
-        }
+        throw UnsupportedOperationException("Downloads are disabled in the internal build")
     }
 
     fun launchSafe(block: suspend CoroutineScope.() -> Unit) {
         launch {
             try {
                 block()
-            } catch (e: Throwable) {
-                logger.warn("launchSafe error", e)
+            } catch (e: Exception) {
+                loggerArg.warn("Local background task failed", e)
             }
         }
     }

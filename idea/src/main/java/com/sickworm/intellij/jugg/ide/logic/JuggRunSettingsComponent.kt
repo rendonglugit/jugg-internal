@@ -114,7 +114,7 @@ class JuggRunSettingsComponent : JComponent(), IJuggRunSettingsComponent {
     private val enableSyncAllProjectsCheckBox = JCheckBox("Enable multiple projects mode (sync and fetch all projects in [Local to remote sync path])")
     private val enableAndroidTestCheckBox = JCheckBox("Enable incremental Android Test (builds app + test APKs via Gradle)")
 
-    private val reportIssueActionLink = ActionLink("Report issues")
+    private val reportIssueActionLink = ActionLink("Export local diagnostics")
 
     private val syncModeLabel = JLabel("Sync mode: ")
     private val syncModeComboBox = ComboBox(SyncMode.entries.map { it.modeName }.toTypedArray())

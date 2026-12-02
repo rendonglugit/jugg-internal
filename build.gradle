@@ -10,7 +10,7 @@ plugins {
 def versionName = '3.6.10'
 def gitBranch = 'git rev-parse --abbrev-ref HEAD'.execute().text.trim().replace('/', '_')
 def gitBranchPrefix = gitBranch == 'main' ? 'release' : (gitBranch.startsWith('develop') ? 'SNAPSHOT' : gitBranch + '-SNAPSHOT')
-def pluginVersionArg = "${versionName}-${gitBranchPrefix}"
+def pluginVersionArg = "${versionName}-internal-${gitBranchPrefix}"
 println("Plugin Version: $pluginVersionArg")
 
 ext {
@@ -80,3 +80,5 @@ gradle.projectsEvaluated {
 
 def currentJvm = Jvm.current()
 println("JVM: $currentJvm")
+
+apply from: 'internal/build.gradle'

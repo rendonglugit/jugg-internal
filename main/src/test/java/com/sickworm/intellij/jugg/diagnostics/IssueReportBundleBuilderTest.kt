@@ -17,7 +17,7 @@ class IssueReportBundleBuilderTest {
     val temporaryFolder = TemporaryFolder()
 
     @Test
-    fun `custom server bundle keeps original logs while project credentials stay masked`() {
+    fun `stale custom server bundle always redacts logs and credentials`() {
         val root = temporaryFolder.newFolder()
         val projectDir = root.resolve("secret-project").apply { mkdirs() }
         val userHome = root.resolve("user-home").apply { mkdirs() }
@@ -40,7 +40,10 @@ class IssueReportBundleBuilderTest {
         ZipFile(bundle.file).use { zip ->
             listOf("diagnostics/logs/compile.log", "diagnostics/device/logcat.log", "diagnostics/cli/hook-debug.log")
                 .forEach { path ->
-                    assertEquals(rawLog, zip.getInputStream(zip.getEntry(path)).bufferedReader().readText())
+                    val content = zip.getInputStream(zip.getEntry(path)).bufferedReader().readText()
+                    assertFalse("secret-token" in content)
+                    assertFalse("developer" in content)
+                    assertFalse(projectDir.absolutePath in content)
                 }
             val projectInfo = zip.getInputStream(zip.getEntry("diagnostics/project-info/gradle_project_infos.json"))
                 .bufferedReader().readText()
@@ -49,9 +52,9 @@ class IssueReportBundleBuilderTest {
                 .asJsonObject.getAsJsonArray("entries").associate { entry ->
                     entry.asJsonObject.get("path").asString to entry.asJsonObject.get("redaction").asString
                 }
-            assertEquals("none", manifest["diagnostics/logs/compile.log"])
-            assertEquals("none", manifest["diagnostics/device/logcat.log"])
-            assertEquals("none", manifest["diagnostics/cli/hook-debug.log"])
+            assertEquals("completed", manifest["diagnostics/logs/compile.log"])
+            assertEquals("completed", manifest["diagnostics/device/logcat.log"])
+            assertEquals("completed", manifest["diagnostics/cli/hook-debug.log"])
             assertEquals("completed", manifest["diagnostics/project-info/gradle_project_infos.json"])
         }
     }
@@ -151,7 +154,7 @@ class IssueReportBundleBuilderTest {
     }
 
     @Test
-    fun `selected backend bundle includes full original diagnostics without logcat and limits logs`() {
+    fun `stale backend bundle redacts diagnostics without logcat and limits logs`() {
         val root = temporaryFolder.newFolder()
         val projectDir = root.resolve("secret-project").apply { mkdirs() }
         val userHome = root.resolve("user-home").apply { mkdirs() }
@@ -195,15 +198,15 @@ class IssueReportBundleBuilderTest {
             assertFalse("diagnostics/device/logcat.log" in entries)
             entries.filter { it.startsWith("diagnostics/logs/") }.forEach { path ->
                 val content = zip.getInputStream(zip.getEntry(path)).bufferedReader().readText()
-                assertTrue("project=$projectDir" in content)
-                assertTrue("home=$userHome" in content)
-                assertTrue("token=secret-token" in content)
+                assertFalse("project=$projectDir" in content)
+                assertFalse("home=$userHome" in content)
+                assertFalse("token=secret-token" in content)
             }
             val manifest = JsonParser.parseReader(zip.getInputStream(zip.getEntry("diagnostics/manifest.json")).reader())
                 .asJsonObject.getAsJsonArray("entries").associate { entry ->
                     entry.asJsonObject.get("path").asString to entry.asJsonObject.get("redaction").asString
                 }
-            assertEquals("none", manifest["diagnostics/logs/compile-1.log"])
+            assertEquals("completed", manifest["diagnostics/logs/compile-1.log"])
         }
     }
 }

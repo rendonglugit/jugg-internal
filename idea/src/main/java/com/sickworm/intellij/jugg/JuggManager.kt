@@ -48,7 +48,6 @@ import com.sickworm.intellij.jugg.ai.mcp.*
 import com.sickworm.intellij.jugg.diagnostics.AskAiInvestigation
 import com.sickworm.intellij.jugg.diagnostics.IssueReportBundleBuilder
 import com.sickworm.intellij.jugg.diagnostics.IssueReportBundle
-import com.sickworm.intellij.jugg.diagnostics.IssueReportUploader
 import com.sickworm.intellij.jugg.git.GitManager
 import com.sickworm.intellij.jugg.gradle.compile.isChild
 import com.sickworm.intellij.jugg.platform.PlatformApi
@@ -58,8 +57,6 @@ import com.sickworm.intellij.jugg.project.dependency.IDependencyChangeManager
 import com.sickworm.intellij.jugg.project.dependency.create
 import com.sickworm.intellij.jugg.server.JuggHotUpdateDownloader
 import com.sickworm.intellij.jugg.server.JuggServer
-import com.sickworm.intellij.jugg.server.PublicUpdateChecker
-import com.sickworm.intellij.jugg.server.PublicUpdateInstaller
 import kotlinx.coroutines.*
 import org.jetbrains.annotations.TestOnly
 import java.io.File
@@ -776,56 +773,19 @@ class JuggManager @TestOnly constructor(
     }
 
     override fun checkUpdates() {
-        controlPanelController.recordUserAction("Check updates")
-        val dialog = CheckUpdatesProgressDialog()
-        taskRunnerManager.runBackgroundSafe("Check updates") {
-            val hotUpdateData = if (juggServer.hasAvailableServer) {
-                juggHotUpdateDownloader.checkHotUpdate(isPositiveCheck = true)
-            } else {
-                null
-            }
-
-            if (hotUpdateData != null) {
-                dialog.setHotUpdateData(hotUpdateData) {
-                    taskRunnerManager.runBackgroundSafe("Download updates") {
-                        try {
-                            juggHotUpdateDownloader.downloadAndInstallUpdate(hotUpdateData)
-                            dialog.setResult(hotUpdateData.targetVersion, true, hotUpdateData.isNeedReinstall, null) {
-                                if (hotUpdateData.isNeedReinstall) {
-                                    CoroutineScope(Dispatchers.IO).launch {
-                                        ApplicationManager.getApplication().restart()
-                                    }
-                                } else {
-                                    JuggInitializer.reopenAllProjectsAsync()
-                                }
-                            }
-                        } catch (e: Exception) {
-                            logger.warn("Download updates failed: ", e)
-                            dialog.setResult(
-                                hotUpdateData.targetVersion,
-                                isSuccess = false,
-                                isNeedReinstall = false,
-                                failedReason = e.toString(),
-                                onConfirmReopenProject = null,
-                            )
-                        }
-                    }
-                }
-            } else {
-                val currentVersion = juggServer.version
-                val publicResult = runBlocking { PublicUpdateChecker().check(currentVersion) }
-                dialog.setPublicCheckResult(publicResult) { updateInfo ->
-                    PublicUpdateInstaller().openUpdate(project, updateInfo)
-                }
-            }
-        }
-        dialog.show()
+        PlatformApi.showDialog(
+            title = "Jugg Internal",
+            content = "Updates are installed from a reviewed internal ZIP. See internal/README.md in the source repository.",
+            isShowCancelButton = false,
+        )
     }
 
     fun setCustomServerUrl() {
-        controlPanelController.recordUserAction("Set custom server URL")
-        logger.info("[options] setNewServerUrl")
-        juggServer.setCustomServer()
+        PlatformApi.showDialog(
+            title = "Jugg Internal",
+            content = "Backend connections are disabled in this internal build.",
+            isShowCancelButton = false,
+        )
     }
 
     fun markAsProjectSyncedAndReInitCompiler() {
@@ -1004,23 +964,8 @@ class JuggManager @TestOnly constructor(
 
     private fun uploadIssueReport(bundle: IssueReportBundle) {
         SwingUtilities.invokeLater {
-            val progressDialog = ReportIssueProgressDialog("Uploading logs...")
-            taskRunnerManager.runBackgroundSafe("Upload issue report") {
-                val uploadResult = IssueReportUploader().upload(
-                    bundle, projectName = juggServer.projectName, username = juggServer.username,
-                )
-                SwingUtilities.invokeLater {
-                    progressDialog.close(DialogWrapper.OK_EXIT_CODE)
-                    ReportIssueResultDialog(
-                        uploadResult,
-                        bundle.destination.backendServerUrl,
-                        bundleFile = bundle.file.takeIf { bundle.destination.backendServerUrl != null },
-                    ) {
-                        uploadIssueReport(bundle)
-                    }.show()
-                }
-            }
-            progressDialog.show()
+            RevealFileAction.openFile(bundle.file)
+            ReportIssueResultDialog(null).show()
         }
     }
 
@@ -1145,7 +1090,7 @@ class JuggManager @TestOnly constructor(
                 juggRunningTaskStatusManager, deployHistoryManager, juggCompilerHelper, juggDeployerHelper, initIncrementalCompileTask,
                 compileUiHandler, controlPanelController.model, androidTestRunSpec,
                 controlPanelController = controlPanelController,
-                autoUploadFailureLogs = customConfig?.autoUploadFailureLogs == true,
+                autoUploadFailureLogs = false,
                 autoUploadFailureLogsExcludeRegex = customConfig?.autoUploadFailureLogsExcludeRegex,
                 projectModuleCount = compileContextManager.compileContext.modules.size,
             )

@@ -1,0 +1,28 @@
+{
+  "revision": "e3efca1bae3d9f654aba88c5beb1b39bf39288d3",
+  "evidence": {
+    "main/src/main/java/com/sickworm/intellij/jugg/server/JuggServer.kt": [
+      "60: val username: String = getUserName()",
+      "113: val response = client.newCall(request).execute()",
+      "161: eventLocalStore.append(data)",
+      "183: val response = client.newCall(request).execute()",
+      "198: private fun getUserName(): String {",
+      "295: val response = client.newCall(request).execute()",
+      "314: val result = client.newCall(request).execute()"
+    ],
+    "main/src/main/java/com/sickworm/intellij/jugg/server/JuggServerChooser.kt": [
+      "181: val address = InetAddress.getByName(host)"
+    ],
+    "main/src/main/java/com/sickworm/intellij/jugg/server/PublicUpdateChecker.kt": [
+      "88: httpClient.newCall(request).execute().use { response ->",
+      "126: httpClient.newCall(request).execute().use { response ->"
+    ],
+    "main/src/main/java/com/sickworm/intellij/jugg/diagnostics/IssueReportUploader.kt": [
+      "48: uploadClient.newCall(request).execute().use { response ->"
+    ],
+    "main/src/main/java/com/sickworm/intellij/jugg/server/JuggRemoteCompileApplier.kt": [
+      "43: client.newCall(request).execute().use { response ->",
+      "72: client.newCall(request).execute().use { response ->"
+    ]
+  }
+}

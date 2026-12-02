@@ -1,3 +1,5 @@
+> **Internal privacy build:** installation, privacy changes, upstream updates and repeatable builds are documented in [internal/README.md](internal/README.md).
+
 <p align="left">
   <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
 </p>
