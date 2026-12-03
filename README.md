@@ -1,4 +1,4 @@
-> **Internal privacy build:** installation, privacy changes, upstream updates and repeatable builds are documented in [internal/README.md](internal/README.md).
+> **Jugg Internal:** [public repository](https://github.com/rendonglugit/jugg-internal) · [plugin downloads](https://github.com/rendonglugit/jugg-internal/releases) · [build and upstream update guide](internal/README.md). Local Android hot reload is retained. Telemetry/log uploads, plugin self-updates and remote source synchronization are disabled; the full differences are listed in the guide.
 
 <p align="left">
   <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>

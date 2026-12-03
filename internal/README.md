@@ -2,7 +2,40 @@
 
 这是 Android Studio/IntelliJ 插件，由 Gradle 构建成 ZIP。官方源码和完整历史保留在本仓库；
 `upstream` 指向 `https://github.com/tencentmusic/jugg.git`，内部改动位于 `feature/internal-private`。
-本机已将 `origin`/`upstream` 的 push URL 设为 `DISABLED`，避免误上传；fetch URL 保持官方地址。若后续有私有托管库，可另加内部 remote。
+原始工作区的 `origin`/`upstream` 仍指向官方且禁止 push；`internal` remote 用于推送本公开仓库。
+
+## GitHub 管理与下载
+
+- 公开源码：[rendonglugit/jugg-internal](https://github.com/rendonglugit/jugg-internal)。
+- 插件 ZIP、对应源码和校验清单：[Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+- 默认分支：`feature/internal-private`。名称沿用已有内部补丁分支；仓库可见性为公开。
+- 保留上游 Git 历史、许可证、第三方声明及 Git LFS 文件；官方更新通过合并引入并重新审计。
+
+新机器先安装 Git LFS，再执行：
+
+```sh
+git clone --branch feature/internal-private https://github.com/rendonglugit/jugg-internal.git
+cd jugg-internal
+git lfs install --local
+git lfs pull origin feature/internal-private
+git remote add upstream https://github.com/tencentmusic/jugg.git
+git remote set-url --push upstream DISABLED
+git fetch upstream main
+git update-ref refs/internal/upstream upstream/main
+python3 internal/manage.py audit
+```
+
+首次编译前仍需按下文准备 JDK 17 与 Android 工具链。新 clone 的 `origin` 指向本仓库，可正常 push；
+原始工作区使用 `git push internal feature/internal-private`。两者均保留 `upstream` 作为官方只读源。
+
+## Hot reload 与已禁用能力
+
+本地 Android 应用的增量编译、code swap、resource/full swap 与 hot reload 保留；
+其实际适用条件及需要重启/重新安装的场景仍遵循官方实现。本分支未修改该部署链路，尚未完成 IDE/真机验收。
+
+“插件自身热更新”是从服务器下载并加载新的插件 JAR，与应用 hot reload 是两条链路。
+当前构建关闭了前者，同时关闭官方插件更新、SSH/rsync 远程源码编译、后台申请及配置驱动的编译器下载。
+因此本版本的差异超出“仅关闭统计上传”，完整清单如下。
 
 ## 隐私边界
 
@@ -83,4 +116,5 @@ shasum -a 256 -c SHA256SUMS
 
 本次审计和验证结果见 `docs/task/2026-12/internal-private.md`。
 
-从私有 Git 仓库重新 clone 后，先用 `git remote add upstream https://github.com/tencentmusic/jugg.git` 添加官方源，再运行同步命令。
+发布新构建时，应先提交源码，再运行构建脚本，将 ZIP、`jugg-internal-source.tar.gz`、`BUILD.json` 和
+`SHA256SUMS` 一起附加到对应提交的 GitHub Release；不要将这些大文件加入 Git 历史。

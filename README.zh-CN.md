@@ -1,4 +1,4 @@
-> **内部隐私版：** 安装、隐私改动、官方同步与重复编译见 [internal/README.md](internal/README.md)。
+> **Jugg Internal：** [公开仓库](https://github.com/rendonglugit/jugg-internal) · [插件下载](https://github.com/rendonglugit/jugg-internal/releases) · [编译与官方更新手册](internal/README.md)。保留本地 Android hot reload；遥测/日志上传、插件自身远程更新及远程源码同步已禁用，完整差异见手册。
 
 <p align="left">
   <a href="./README.md">English</a> | <strong>简体中文</strong>
