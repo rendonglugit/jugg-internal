@@ -80,7 +80,8 @@ def sync(ref):
         raise SystemExit("The upstream remote must point to the official repository.")
     run(["git", "fetch", "upstream", ref])
     run(["git", "update-ref", "refs/internal/upstream", "FETCH_HEAD"])
-    run(["git", "merge", "--no-ff", "--no-edit", "FETCH_HEAD"])
+    run(["git", "merge", "--no-ff", "--no-edit", "-m",
+         f"[feature][repo] sync upstream {ref} for internal builds", "FETCH_HEAD"])
     audit()
 
 

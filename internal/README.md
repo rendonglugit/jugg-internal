@@ -37,6 +37,17 @@ python3 internal/manage.py audit
 当前构建关闭了前者，同时关闭官方插件更新、SSH/rsync 远程源码编译、后台申请及配置驱动的编译器下载。
 因此本版本的差异超出“仅关闭统计上传”，完整清单如下。
 
+## 当前官方基线与下次维护
+
+当前已合入官方 **3.6.11**，目标提交 `4f185477a5616c6c4f79d236c8c8d547773cc934`（2026-12-04）。
+官方默认分支是 `main`；下次执行前仍需通过 `git ls-remote --symref upstream HEAD` 重新确认。
+从先前基线 `e3efca1ba` 到此版本只有 2 个提交、10 个文件变化，主要修复同目录 KMP 源集的编译配置匹配。
+隐私边界和本地 Android hot reload 均保留，没有恢复插件自身远程热更新。
+
+新对话直接使用 **[无上下文同步 Prompt](UPDATE_PROMPT.md)**。它包含仓库身份、不可丢失的内部补丁、
+差异分析、测试/构建、提交和 GitHub Release 发布步骤。复制前可按需要删去推送/发布授权。
+本次同步事实与验证记录见 [3.6.11 同步记录](../docs/task/2026-12/internal-sync-3.6.11.md)。
+
 ## 隐私边界
 
 - 删除事件 HTTP 上报与 action.db 行为记录；不再为上报采集 Git 用户、项目名、路径标识。
@@ -86,6 +97,7 @@ python3 internal/manage.py build
    ```
 
    脚本只 fetch/merge，不 push，不 reset，不自动执行新构建脚本。Git LFS 会在合并时下载上游工具文件；请先安装 Git LFS。
+   合并后的审计拒绝是复审门禁，不代表 Git 合并失败；先检查 `git status` 和 `git log` 再继续，不能重复盲目合并。
    冲突时先处理冲突再 `git add ... && git commit`；不想继续则 `git merge --abort`。
 3. `audit` 列出所有改变的生产/打包输入并拒绝构建。新增上游 workflow 也需改名为 `.yml.disabled` 后才能通过。这是预期保护。
    用 `git diff <old-upstream>..<new-upstream>` 及 `git diff HEAD^1 HEAD` 查看更新，
