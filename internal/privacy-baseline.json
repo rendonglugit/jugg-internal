@@ -11,7 +11,7 @@
     "aapt2-inclink/src/main/resources/tools/darwin/aapt2-inclink": "cf0198a16fdafa95542fb15716b44256ffe8d29d8641d2918cd3838be870d8fb",
     "aapt2-inclink/src/main/resources/tools/linux/aapt2-inclink": "b8de0752cfa490e72d3766943b733aaf5880ba360bf236aa920c3872549daf43",
     "aapt2-inclink/src/main/resources/tools/windows/aapt2-inclink.exe": "1cd261048297f551048d85dfc52c1ccc707d7ed0f7f1db1df4aab0e91263dc79",
-    "build.gradle": "37368a5868bab667812a3095cb656b10fc832cd0751faf70400a7011c5e720e8",
+    "build.gradle": "a4ba63624058300805d3b8f014ae3655390b4deaf3343f6d7d9949a1d0a93e47",
     "cmd_line/build.gradle": "c459bbca5f656005e3b9f8fcc6c9dad2a32ef90fbf8b2cfca856f313c40d9b87",
     "cmd_line/cmdline-distribution.gradle": "076fa1ab68c9daaeae0e268cd1e4a6700fc792fcc4c280162ff29e97ceb2ca3a",
     "cmd_line/src/demo/README.md": "977ee0c5cab91e027027c808bcc9d446242b600535b43fe6887ca9c92a706f3f",
@@ -327,7 +327,7 @@
     "idea/src/main/java/com/sickworm/intellij/jugg/server/JuggHotUpdateDownloader.kt": "ec1971ec319709ae0a10153867b2f6e59e100f8c2aeeb3a6c244a0b877f2a956",
     "idea/src/main/java/com/sickworm/intellij/jugg/server/PublicUpdateInstaller.kt": "099854671a4bf00c823ce2ff366c733e47bf5df972a69cd179c9e4cac346f299",
     "internal/build.gradle": "b60ec7846b315417d6d95d26add955174fcf781e191e04ef7075435315a85825",
-    "internal/manage.py": "e31cf1519b6ac39a5b4c3b885f36f33d42bba901eeba47b3983e02880d630aed",
+    "internal/manage.py": "541fa1b54058b28eb1a5f78cc72af30d1a62b265e0d8d3f6f7ede264dd3342df",
     "internal/test_manage.py": "e0a77bff6177c7d292a1f9677a11b5cb43e1fb0a4ac5f23d4a59beefd8cf5502",
     "jvmti_agent/CMakeLists.txt": "7e4ea04236b2ac69f57fe36b281464ce25993dc31bc9b3e664185b7fad736ed2",
     "jvmti_agent/build.gradle": "04d3021ddd71988b5085d9bad1c0832ff713c71240d12847d473f60fd0524ab0",
@@ -550,7 +550,7 @@
     "main/src/main/java/com/sickworm/intellij/jugg/apk/manifest/ManifestActivityInfo.java": "af95924457e132b28669ca3258d880ea026734b08f1be24b1db4e9adcb1f848f",
     "main/src/main/java/com/sickworm/intellij/jugg/apk/manifest/NodeActivity.java": "77fbd2ee3aa3531ee1fc83f5e7ff595459869eb89fd66109a304fcba24712e84",
     "main/src/main/java/com/sickworm/intellij/jugg/apk/manifest/XmlNode.java": "3cc7c2f9f53b5d5e95b8c79a672055df727c5eb5118072efedaec21d750f44a9",
-    "main/src/main/java/com/sickworm/intellij/jugg/compiler/BaseCompiler.kt": "7ac554a8772c81703e5081591f90a837e79b5c679fe21eff190ed0dd05e67e3e",
+    "main/src/main/java/com/sickworm/intellij/jugg/compiler/BaseCompiler.kt": "81d4d20a7253c802dec9c7c77dde41a79760e2c237e8d2b3ce7a76cc5e54d575",
     "main/src/main/java/com/sickworm/intellij/jugg/compiler/BuildTarget.kt": "ad9a4c1c8e37252d053a4247ae229739d981053f7d9f3f933c199de982f40bc7",
     "main/src/main/java/com/sickworm/intellij/jugg/compiler/ClassPreparation.kt": "7f93053a90b01ea7b5474182762c5c899cd60717d8604390991670db6d4aa888",
     "main/src/main/java/com/sickworm/intellij/jugg/compiler/ClassStructure.kt": "eb70b8d36ca6d007c50d49c3c4852457676412cb475eb702202b47154a388ba8",
@@ -830,7 +830,7 @@
     "main/src/main/java/com/sickworm/intellij/jugg/project/JuggGlobalPathManager.kt": "8930a405fd17b265388c45bd73acc934f580c6334f30c782f876f65c4b3dd6b4",
     "main/src/main/java/com/sickworm/intellij/jugg/project/JuggPathManager.kt": "f32c1a361c151ee4853b5d1d54b21494c04c0098bbeb97f7a1f8c976ca7544e2",
     "main/src/main/java/com/sickworm/intellij/jugg/project/LastCompileProjectRegistry.kt": "67d3c2542316a587449928ca67f0c5f1e107c43061f4c05c6d5ed8865aa76f0e",
-    "main/src/main/java/com/sickworm/intellij/jugg/project/ModulePathMergePolicy.kt": "60607edac8f81a6561b48ebcf212c88b120326762ce769d4df9040540b9159e2",
+    "main/src/main/java/com/sickworm/intellij/jugg/project/ModulePathMergePolicy.kt": "4e461794c93c470c8ae05de5ce0edd8e6014c95364014e06ae22a418b9a48526",
     "main/src/main/java/com/sickworm/intellij/jugg/project/PluginInfoReader.kt": "5f70d697635b560319a027477a1141068c637ef25f57db7b4372b7f952a895ed",
     "main/src/main/java/com/sickworm/intellij/jugg/project/ProjectDirNormalizer.kt": "65077154370784cebdb7a12b74c49efb699eb32d3931b8a7f1a78cebe8e5e4b0",
     "main/src/main/java/com/sickworm/intellij/jugg/project/ProjectInfoSerializer.kt": "04d65d99306feb08c25ffcc7a179c87068c516275ccb818349157127822c9e4a",
@@ -905,5 +905,5 @@
     "platform_compat/base_api/src/main/java/org/apache/log4j/Priority.java": "2fb4c70cb18864eb9707d7e1e0dbb7631b128474bb44769c1d054ad41aab00d6",
     "settings.gradle": "e4ca2d3c36ec37359720cdb4cbe750a976c21f9f78413f133f4c6361461676f8"
   },
-  "upstream": "e3efca1bae3d9f654aba88c5beb1b39bf39288d3"
+  "upstream": "4f185477a5616c6c4f79d236c8c8d547773cc934"
 }

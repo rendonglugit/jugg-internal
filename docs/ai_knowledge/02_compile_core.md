@@ -124,6 +124,17 @@ JuggCompiler.doCompile(task)
   -> 任一阶段失败或取消：停止后续阶段，并把剩余输入收口为失败/取消结果
 ```
 
+### 4.4 共享模块目录的源集身份
+
+`BaseCompiler` 以模块名和规范化根目录共同标识编译组，优先精确匹配文件携带的模块快照，
+避免 KMP `commonMain`、`androidMain` 等共用物理目录时因依赖排序变化而误用其他源集的配置。
+快照过期时只在同根目录、相同 `isAndroidTestModule` 的候选内恢复：单候选直接匹配，
+多候选按 `sourceDirs + kotlinCommonSourceDirs` 最长路径前缀选出唯一模块；不明确时保留原有明确失败语义。
+模块匹配成功后继续既有依赖顺序、APK 分流和后续增量阶段，不以完整 Gradle 替代正常增量路径。
+
+`ModulePathMergePolicy` 同时识别 `.commonTest`、`.jvmTest`、`.androidUnitTest`、`.androidHostTest` 等 JVM 测试源集，
+在 IDE 模块采集/对齐时过滤，避免 Gradle 主模块被错误对齐到同目录测试模块。
+
 ## 5. 阶段顺序与扩展点
 
 ### 5.1 内置阶段
