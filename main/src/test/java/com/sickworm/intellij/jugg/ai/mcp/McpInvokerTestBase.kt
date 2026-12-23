@@ -4,14 +4,36 @@ import com.intellij.openapi.project.Project
 import com.sickworm.intellij.jugg.compiler.ForceGradleCompileHelper
 import com.sickworm.intellij.jugg.deploy.IDeployTargetManager
 import com.sickworm.intellij.jugg.ide.logic.IJuggConfigurationRunner
-import com.sickworm.intellij.jugg.ai.mcp.actions.McpToolAction
-import com.sickworm.intellij.jugg.ai.mcp.actions.McpToolActionRegistry
+import com.sickworm.intellij.jugg.ai.mcp.actions.*
 import com.sickworm.intellij.jugg.ide.controlpanel.JuggControlPanelModel
 import com.sickworm.intellij.jugg.project.ProjectDirNormalizer
 import org.junit.Assert
 import org.junit.Before
 
 abstract class McpInvokerTestBase {
+
+    private fun legacyTestActions(): List<McpToolAction> =
+        listOf(
+                ListProjectsMcpToolAction(),
+                RestartAppMcpToolAction(),
+                CompileOnlyMcpToolAction(),
+                CompileAndDeployMcpToolAction(),
+                InstrumentMcpToolAction(),
+                CleanReinstallApkMcpToolAction(),
+                ForceGradleCompileMcpToolAction(),
+                GetCompileStatusMcpToolAction(),
+                RequestRemoteSshInfoMcpToolAction(),
+                DeviceListMcpToolAction(),
+                LayoutDumpMcpToolAction(),
+                UiFindMcpToolAction(),
+                EvalViewMcpToolAction(),
+                ActivityStackMcpToolAction(),
+                TapMcpToolAction(),
+                GetStatusMcpToolAction(),
+                VersionMcpToolAction(),
+                WaitLogsMcpToolAction(),
+            )
+
 
     @Before
     fun setUpRuntime() {
@@ -30,14 +52,14 @@ abstract class McpInvokerTestBase {
     }
 
     protected fun newBaseInvoker(): IMcpInvoker {
-        return McpBaseInvoker()
+        return McpBaseInvoker(toolRegistry = McpToolRegistry(McpToolActionRegistry(legacyTestActions())))
     }
 
     protected fun newToolInvoker(
         currentProjectDir: String = "/tmp/projectA",
         eventModel: JuggControlPanelModel? = null,
     ): IMcpInvoker {
-        val definitionByName = McpToolActionRegistry.defaultActions().associateBy { it.toolName }
+        val definitionByName = legacyTestActions().associateBy { it.toolName }
         fun def(name: String): McpToolDefinition = definitionByName.getValue(name).definition
 
         val fakeActions = listOf(

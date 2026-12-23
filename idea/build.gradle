@@ -385,14 +385,10 @@ tasks.named('publishPlugin').configure {
 }
 
 FileUtils.copyDirectory(file("${rootProject.rootDir}/change_log") , file("src/main/resources/change_log"))
-new File("src/main/resources/docs/skills").mkdirs()
-def skillsBundleZipFile = file("src/main/resources/docs/skills/docs-skills.zip")
-skillsBundleZipFile.delete()
-ant.zip(destfile: skillsBundleZipFile) {
-    zipfileset(
-            dir: "${rootProject.rootDir}/docs/skills",
-            excludes: "ADK_RULES.md,README.md,benchmark/**"
-    )
+// Never package agent/CLI instructions, hooks or executable Python scripts.
+delete file("src/main/resources/docs/skills/docs-skills.zip")
+tasks.named('processResources').configure {
+    exclude 'docs/skills/**'
 }
 
 runIde {
@@ -451,7 +447,7 @@ dependencies {
     implementation project(':deploy_compat:v_stingray')
 
     // backend
-    implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    testImplementation "com.squareup.okhttp3:okhttp:4.12.0"
 
     testImplementation fileTree(dir: '../main/libs', include: ['*.jar'])
     testImplementation "junit:junit:4.12"

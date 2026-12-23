@@ -9,6 +9,9 @@ tags:
 
 # Jugg backend self-hosting checklist
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 Self-hosting usually serves two goals: centrally distributing Jugg configuration and plugin versions within a team, or collecting usage events and providing hot updates and remote-machine applications. Implement the minimum interfaces first, then add enhanced features gradually.
 
 ## Minimum viable interfaces

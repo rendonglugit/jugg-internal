@@ -10,6 +10,9 @@ tags:
 
 # Remote Gradle
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 Remote Gradle moves time-consuming Gradle builds to a cloud development machine or remote build host while local Android Studio continues to handle IDE interaction, Jugg state, and device deployment. It is suitable when the local machine is underpowered, the project is large, or the team already has reusable build machines.
 
 ## Prerequisites

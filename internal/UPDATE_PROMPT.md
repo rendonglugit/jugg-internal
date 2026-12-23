@@ -40,8 +40,8 @@
    - JuggServerChooser 不发现、探测或继承后台；手动与自动日志上传都禁用。
    - IssueReportUploader 无 HTTP 传输；IssueReportDestination 只允许本地脱敏导出。
    - PublicUpdateChecker/Installer、JuggHotUpdateDownloader 和历史 hot_update JAR 加载不恢复官方二进制。
-   - SSH/rsync 远程源码编译、后台远程申请、配置驱动的编译器下载继续禁用。
-   - MCP 只绑定 127.0.0.1，在 dispatch 前校验 Host、拒绝任意 Origin，不启用 CORS，不记录 HTTP 请求/响应正文。
+   - SSH/rsync 远程源码编译、旧 SSH 凭据/命令、后台远程申请、配置驱动的编译器下载继续禁用；ASK AI、自动失败快照、诊断 ZIP 导出均禁用，并保持 XML 外部实体/DTD/Schema/XInclude 拒绝。
+   - MCP HTTP listener、工具注册、直接 dispatch 及设备端 ViewHierarchy 禁止启动；Python/JVM CLI 和分发、Skills/Hooks/权限规则安装及自动更新全部禁用。
    - 插件 ID 保持 com.sickworm.jugg.internal，版本包含 internal；官方两个历史 ID 仍声明不兼容。
    - internal/build.gradle 的审计门禁、发布任务禁用、servers.json 排除及对应源码/许可打包保留。
    - 上游 .github/workflows/*.yml/*.yaml 继续改名禁用，不能触发其上传/Marketplace 发布任务。
@@ -61,7 +61,7 @@
 6. 复审后才更新基线与构建。
    记录变动范围和审计结论，再执行 python3 internal/manage.py audit --accept-reviewed。
    这只记录人工审查后的哈希，不是自动隐私审计。确认 baseline.upstream 等于已合入的官方目标 SHA。
-   运行定向测试与 python3 internal/manage.py build；缓存完整时可用 build --offline。
+   运行定向测试；人工复审哈希更新并提交后，从干净提交执行 python3 internal/manage.py build；缓存完整时可用 build --offline。禁止将未跟踪的本机文件加入源码归档。
    使用 JDK 17、Git LFS、项目要求的 SDK/NDK/CMake；不要给旧 Gradle 误用 JDK 21。
    审计新下载/替换的二进制和打包资源；失败时保留真实错误，不伪造成功或静默跳过必要检查。
 

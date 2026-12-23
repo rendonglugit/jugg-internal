@@ -9,6 +9,9 @@ tags:
 
 # Remote build machine setup
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 Configuring a remote build machine is optional. It requires access to remote build capacity or a cloud build environment provided by your team. After configuration, local Android Studio remains the entry point and handles deployment, while Gradle builds can run on the remote machine.
 
 Jugg remembers the parameters from the last successful remote build. A newly opened project inherits this configuration. Later changes made within one project are not automatically synchronized to other projects that are already open.

@@ -10,6 +10,9 @@ tags:
 
 # Jugg CLI
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 Jugg CLI 是 Agent 和终端用户访问 Jugg 插件能力的命令行入口。它把 MCP 工具封装成稳定子命令，负责项目解析、端口发现、异步编译轮询和面向人或脚本的输出格式。
 
 本页用于判断 CLI 能完成哪些任务、什么时候适合使用。精确命令、参数和别名不在这里展开，见 [CLI 命令参考](../../reference/cli-commands.md)。

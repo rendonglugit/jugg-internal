@@ -2,7 +2,6 @@
 
 package com.sickworm.intellij.jugg.ide.logic
 
-import com.google.gson.GsonBuilder
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.ui.ContextHelpLabel
@@ -18,8 +17,6 @@ import com.sickworm.intellij.jugg.ide.JuggRunConfigurationOptions
 import com.sickworm.intellij.jugg.ide.bean.SyncMode
 import com.sickworm.intellij.jugg.ide.bean.getDefaultRemoteSyncExcludePatterns
 import com.sickworm.intellij.jugg.ide.ui.JuggControlPanel
-import com.sickworm.intellij.jugg.ide.ui.RemoteCompileApplierDialog
-import com.sickworm.intellij.jugg.loader.JuggInitializer
 import com.sickworm.intellij.jugg.logger.JuggLogger
 import com.sickworm.intellij.jugg.project.dependency.htmlWarning
 import com.sickworm.intellij.jugg.server.protocols.RunConfigurationTemplate
@@ -114,7 +111,6 @@ class JuggRunSettingsComponent : JComponent(), IJuggRunSettingsComponent {
     private val enableSyncAllProjectsCheckBox = JCheckBox("Enable multiple projects mode (sync and fetch all projects in [Local to remote sync path])")
     private val enableAndroidTestCheckBox = JCheckBox("Enable incremental Android Test (builds app + test APKs via Gradle)")
 
-    private val reportIssueActionLink = ActionLink("Export local diagnostics")
 
     private val syncModeLabel = JLabel("Sync mode: ")
     private val syncModeComboBox = ComboBox(SyncMode.entries.map { it.modeName }.toTypedArray())
@@ -213,7 +209,7 @@ class JuggRunSettingsComponent : JComponent(), IJuggRunSettingsComponent {
         outputApkNameTextField.preferredSize = Dimension(400, outputApkNameTextField.preferredSize.height)
         add(Box.createVerticalStrut(5))
 
-        addPair(enableRemoteCompileCheckBox, reportIssueActionLink, leftWidth = 260, isAlignEnd = true)
+        addPair(JLabel("Local compile only"), null, leftWidth = 260, isAlignEnd = true)
         add(Box.createVerticalStrut(5))
 
         addPair(createScriptHeader(enableCustomApkInstallScriptCheckBox, customApkInstallScriptHelp), null, leftWidth = 0)
@@ -226,8 +222,6 @@ class JuggRunSettingsComponent : JComponent(), IJuggRunSettingsComponent {
 
         addPair(enableAndroidTestCheckBox, null, leftWidth = 0)
         add(Box.createVerticalStrut(5))
-
-        add(remoteCompilePanel)
 
         syncModeComboBox.addActionListener {
             updateRemoteUi(enableRemoteCompileCheckBox.isSelected, syncModeComboBox.selectedItem?.toString())
@@ -269,18 +263,18 @@ class JuggRunSettingsComponent : JComponent(), IJuggRunSettingsComponent {
     private fun updateUi(settings: RunConfigurationTemplate, configName: String) {
         compileCommandTextField.text = settings.compileCommand
         outputApkNameTextField.text = settings.outputApkName
-        enableRemoteCompileCheckBox.isSelected = settings.isRemoteCompile
-        updateRemoteUi(settings.isRemoteCompile, settings.syncMode)
+        enableRemoteCompileCheckBox.isSelected = false
+        updateRemoteUi(false, settings.syncMode)
         syncModeComboBox.selectedItem = if (settings.syncMode in SyncMode.entries.map { it.modeName }) {
             settings.syncMode
         } else {
             SyncMode.IFT.modeName
         }
         enableSyncAllProjectsCheckBox.isSelected = settings.isSyncAllProjects
-        userTextField.text = settings.remoteSshUser
-        passwordTextField.text = settings.remoteSshPassword
-        ipTextField.text = settings.remoteSshIp
-        portTextField.text = settings.remoteSshPort.toString()
+        userTextField.text = ""
+        passwordTextField.text = ""
+        ipTextField.text = ""
+        portTextField.text = ""
         httpProxyIpTextField.text = settings.httpProxyIp ?: ""
         httpProxyPortTextField.text = settings.httpProxyPort.toString()
         localToRemoteIftConfigNameTextField.text = settings.localToRemoteIftConfigName
@@ -308,57 +302,13 @@ class JuggRunSettingsComponent : JComponent(), IJuggRunSettingsComponent {
 
     // must run after updateUi for moreOptionsButton updates
     override fun initUpload(project: Project) {
-        if (reportIssueActionLink.actionListeners.isEmpty()) {
-            reportIssueActionLink.addActionListener {
-                doUpload(project)
-            }
+        if (openControlPanelLink.actionListeners.isEmpty()) {
             openControlPanelLink.addActionListener {
                 closeRunConfigurationAndOpenSettings(project)
             }
             updateTopButtons()
         }
 
-        if (applyServerActionLink.actionListeners.isEmpty()) {
-            applyServerActionLink.addActionListener {
-                val logger =  JuggLogger.getInstance(project, "RemoteCompileApplierDialog")
-                val settings = RemoteCompileApplierDialog.showAndGetResult(getUsername(project), logger)
-                if (settings != null) {
-                    enableRemoteCompileCheckBox.isSelected = true
-                    updateRemoteUi(true, settings.syncMode)
-                    syncModeComboBox.selectedItem = if (settings.syncMode in SyncMode.entries.map { it.modeName }) {
-                        settings.syncMode
-                    } else {
-                        SyncMode.IFT.modeName
-                    }
-                    enableSyncAllProjectsCheckBox.isSelected = settings.isSyncAllProjects
-                    userTextField.text = settings.remoteSshUser
-                    passwordTextField.text = settings.remoteSshPassword
-                    ipTextField.text = settings.remoteSshIp
-                    portTextField.text = settings.remoteSshPort.toString()
-                    httpProxyIpTextField.text = settings.httpProxyIp ?: ""
-                    httpProxyPortTextField.text = settings.httpProxyPort.toString()
-                    remoteSyncPathTextField.text = settings.remoteSyncPath
-                }
-            }
-        }
-
-        if (copyRemoteConfigActionLink.actionListeners.isEmpty()) {
-            copyRemoteConfigActionLink.addActionListener {
-                val component = this
-                val data = linkedMapOf(
-                    "user" to component.userTextField.text,
-                    "password" to component.passwordTextField.password.joinToString(""),
-                    "ip" to component.ipTextField.text,
-                    "port" to component.portTextField.text,
-                )
-                data["ssh_login_cmd"] = "ssh ${data["user"]}@${data["ip"]} -p ${data["port"]}"
-                val text = GsonBuilder().setPrettyPrinting().create().toJson(data)
-                saveTextToClipboard(text)
-                JOptionPane.showMessageDialog(this,
-                    "Server config has copied to your clipboard.",
-                    "Copy successfully", JOptionPane.INFORMATION_MESSAGE)
-            }
-        }
     }
 
     override fun updateJuggRunConfigurationOptions(options: JuggRunConfigurationOptions?) {
@@ -366,31 +316,13 @@ class JuggRunSettingsComponent : JComponent(), IJuggRunSettingsComponent {
         options?.also {
             it.compileCommand = component.compileCommandTextField.text
             it.outputApkName = component.outputApkNameTextField.text
-            it.isRemoteCompile = component.enableRemoteCompileCheckBox.isSelected
+            it.isRemoteCompile = false
             it.enableAndroidTest = component.enableAndroidTestCheckBox.isSelected
             it.enableCustomApkInstallScript = component.enableCustomApkInstallScriptCheckBox.isSelected
             it.customApkInstallScript = component.customApkInstallScriptTextField.text
             it.enableCustomApkSignScript = component.enableCustomApkSignScriptCheckBox.isSelected
             it.customApkSignScript = component.customApkSignScriptTextField.text
-            it.syncMode = component.syncModeComboBox.selectedItem?.toString()
-            it.isSyncAllProjects = component.enableSyncAllProjectsCheckBox.isSelected
-            it.remoteSshUser = component.userTextField.text
-            it.remoteSshPassword = component.passwordTextField.password.joinToString("")
-            it.remoteSshIp = component.ipTextField.text
-            it.remoteSshPort = component.portTextField.text.toIntOrNull() ?: 0
-            it.localToRemoteIftConfigName = component.localToRemoteIftConfigNameTextField.text
-            it.localToRemoteSyncPath = component.localToRemoteSyncPathTextField.text
-            it.remoteSyncPath = component.remoteSyncPathTextField.text
-            it.remoteToLocalIftConfigName = component.remoteToLocalIftConfigNameTextField.text
-            it.remoteToLocalSyncPath = component.remoteToLocalSyncPathTextField.text
-            it.httpProxyIp = component.httpProxyIpTextField.text
-            it.httpProxyPort = component.httpProxyPortTextField.text.toIntOrNull() ?: 0
-            it.environmentVariables = component.environmentVariablesTextField.text
-            val excludePatternsText = component.remoteSyncExcludePatternsTextField.text
-            val isCustomized = formatRemoteSyncExcludePatternsForField(excludePatternsText) !=
-                    defaultRemoteSyncExcludePatterns
-            it.remoteSyncExcludePatterns = excludePatternsText.takeIf { isCustomized }
-            it.isRemoteSyncExcludePatternsCustomized = isCustomized
+            it.setDefaultRemoteOption(RunConfigurationTemplate.default)
         }
     }
 
@@ -421,10 +353,6 @@ class JuggRunSettingsComponent : JComponent(), IJuggRunSettingsComponent {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .joinToString("; ")
-    }
-
-    private fun doUpload(project: Project) {
-        JuggInitializer.getManager(project)?.reportIssue()
     }
 
     private fun addPair(left: JComponent?, right: JComponent?, leftWidth: Int, isAlignEnd: Boolean = false): JPanel {
@@ -532,15 +460,4 @@ class JuggRunSettingsComponent : JComponent(), IJuggRunSettingsComponent {
         repaint()
     }
 
-    private fun saveTextToClipboard(text: String) {
-        val clipboard: Clipboard = Toolkit.getDefaultToolkit().systemClipboard
-        val stringSelection = StringSelection(text)
-        clipboard.setContents(stringSelection, null)
-    }
-
-    private fun getUsername(project: Project): String {
-        val defaultName = System.getProperty("user.name") ?: "jugg_user_unknown"
-        val projectDir = project.basePath ?: return defaultName
-        return GitManager.createGitManagerAndTrySearchParent(File(projectDir)).userName ?: defaultName
-    }
 }

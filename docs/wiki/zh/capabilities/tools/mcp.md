@@ -10,6 +10,9 @@ tags:
 
 # 面向 Agent 的 MCP
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 Jugg MCP 是 IDE 插件暴露给 Agent 的本地 JSON-RPC 接口。Agent 可以通过它列出项目、触发编译部署、查询状态、读取 UI 层级、定位 View、执行触控并等待日志结果。
 
 ## 输入输出边界

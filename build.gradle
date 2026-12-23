@@ -10,7 +10,7 @@ plugins {
 def versionName = '3.6.11'
 def gitBranch = 'git rev-parse --abbrev-ref HEAD'.execute().text.trim().replace('/', '_')
 def gitBranchPrefix = gitBranch == 'main' ? 'release' : (gitBranch.startsWith('develop') ? 'SNAPSHOT' : gitBranch + '-SNAPSHOT')
-def pluginVersionArg = "${versionName}-internal-${gitBranchPrefix}"
+def pluginVersionArg = "${versionName}-internal-local-only-${gitBranchPrefix}"
 println("Plugin Version: $pluginVersionArg")
 
 ext {
@@ -21,7 +21,7 @@ ext {
     ide_version = '223.7571.182' // Android Studio Giraffe
 //    ide_version = '231.9225.16' // Android Studio Hedgehog, needs Kotlin 1.9.0 and remove Kotlin Android extension plugin
 
-    agentVersion = "1.0.93"
+    agentVersion = "1.0.94"
     agentBundleDir = new File(project.projectDir, "jvmti_agent/build/outputs/bundle/")
     agentGeneratedSourceDir = new File(project.projectDir, "jvmti_agent/build/generated/source/buildConfig/release")
 

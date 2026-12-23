@@ -9,6 +9,9 @@ tags:
 
 # Jugg 后台
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 Jugg 可以连接一个 HTTP 后台，用于集中管理插件升级、热更新、项目默认配置、使用情况事件和远端机器申请。后台不是运行 Jugg 的必需条件；如果不配置后台，增量编译、部署、CLI、MCP 等本地能力仍可使用。有可用后台时，手工报告和失败日志自动上传都发送到该后台；无可用后台时自动上传跳过。
 
 GitHub Releases 和 JetBrains Marketplace 的公开构建不包含预置服务器列表。首次安装公开包且没有后台配置时，插件不会自动连接后台。团队内部使用 `buildPluginInternal` 将服务列表打入插件；运行支持配置继承的内部包后，IDE 会记住该列表，之后升级公开包仍沿用内网默认配置，继续自动选服和连接后台。配置保存在 IDE 全局设置中，清理项目构建目录或打开其他项目不会移除它；用户明确设置的 Custom Server 优先，清空 Custom Server 恢复默认时重新使用记住的列表。

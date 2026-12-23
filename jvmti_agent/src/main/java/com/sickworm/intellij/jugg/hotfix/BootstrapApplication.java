@@ -111,24 +111,7 @@ public class BootstrapApplication extends Application {
             rawApplication.onCreate();
         }
 
-        startViewHierarchyServer();
-
         LogUtils.i(TAG, "onCreate done");
-    }
-
-    /** Start App-owned inspection code without linking bootstrap classes to Compose. */
-    private void startViewHierarchyServer() {
-        ClassLoader loader = getClassLoader();
-        try {
-            Class<?> entry = loader.loadClass(
-                "com.sickworm.intellij.jugg.viewhierarchy.ViewHierarchyServerLoader");
-            entry.getMethod("init", Context.class).invoke(null, this);
-            LogUtils.i(TAG, "ViewHierarchy entry loader=" + entry.getClassLoader());
-        } catch (Throwable throwable) {
-            Throwable cause = throwable.getCause() != null ? throwable.getCause() : throwable;
-            LogUtils.w(TAG, "ViewHierarchy unavailable, loader=" + loader + ": " + cause +
-                    "; rebuild and install the app with the current Jugg runtime. " + android.util.Log.getStackTraceString(cause));
-        }
     }
 
     /**

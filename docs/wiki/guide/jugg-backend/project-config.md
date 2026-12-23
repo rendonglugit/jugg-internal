@@ -10,6 +10,9 @@ tags:
 
 # Jugg backend project configuration distribution
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 Project configuration distribution keeps team defaults in one backend. During an update check, the plugin sends the current project name. The backend can return that project's `customConfigJson`, which the plugin then applies to the local project.
 
 ## What to distribute

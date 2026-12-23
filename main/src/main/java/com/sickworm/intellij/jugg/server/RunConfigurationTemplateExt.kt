@@ -9,26 +9,23 @@ import com.sickworm.intellij.jugg.server.protocols.RunConfigurationTemplate
 import java.lang.reflect.Type
 
 fun JuggGradleCompileOptions.toRunConfigurationTemplate(): RunConfigurationTemplate {
-    val options = this
     return RunConfigurationTemplate.default.copy(
-        isRemoteCompile = options.isRemoteCompile,
-        isSyncAllProjects = options.isSyncAllProjects,
-        remoteSshUser = options.remoteSshUser,
-        remoteSshIp = options.remoteSshIp,
-        remoteSshPassword = options.remoteSshPassword,
-        remoteSshPort = options.remoteSshPort,
-        localToRemoteIftConfigName = options.localToRemoteIftConfigName,
-        localToRemoteSyncPath = options.localToRemoteSyncPath,
-        remoteSyncPath = options.remoteSyncPath,
-        remoteToLocalIftConfigName = options.remoteToLocalIftConfigName,
-        remoteToLocalSyncPath = options.remoteToLocalSyncPath,
-        httpProxyIp = options.httpProxyIp,
-        httpProxyPort = options.httpProxyPort,
-        environmentVariables = options.environmentVariables,
-        syncMode = options.syncMode.modeName,
-        remoteSyncExcludePatterns = options.remoteSyncExcludePatterns.joinToString("\n")
-            .takeIf { options.isRemoteSyncExcludePatternsCustomized },
-        isRemoteSyncExcludePatternsCustomized = options.isRemoteSyncExcludePatternsCustomized,
+        isRemoteCompile = false,
+        isSyncAllProjects = false,
+        remoteSshUser = null,
+        remoteSshIp = null,
+        remoteSshPassword = null,
+        remoteSshPort = 0,
+        localToRemoteIftConfigName = null,
+        localToRemoteSyncPath = null,
+        remoteSyncPath = null,
+        remoteToLocalIftConfigName = null,
+        remoteToLocalSyncPath = null,
+        httpProxyIp = null,
+        httpProxyPort = 0,
+        environmentVariables = null,
+        remoteSyncExcludePatterns = null,
+        isRemoteSyncExcludePatternsCustomized = false,
     )
 }
 

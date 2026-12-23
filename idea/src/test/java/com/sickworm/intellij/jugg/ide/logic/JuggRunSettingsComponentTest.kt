@@ -136,18 +136,16 @@ class JuggRunSettingsComponentTest {
         ), sectionNames)
         assertTrue(quickActions.layout is GridLayout)
         val quickActionsLayout = quickActions.layout as GridLayout
-        assertEquals(3, quickActionsLayout.columns)
-        assertEquals(3, quickActions.componentCount)
+        assertEquals(2, quickActionsLayout.columns)
+        assertEquals(2, quickActions.componentCount)
         assertEquals(listOf(
-            "Build" to listOf("Fallback to Gradle", "Clear Jugg Build", "Exec remote CMD"),
+            "Build" to listOf("Fallback to Gradle", "Clear Jugg Build"),
             "Device" to listOf("Restart App", "Clear app data"),
-            "Jugg Plugin" to listOf("Ask AI", "Report Issue", "Check updates", "Install CLI & Skill"),
         ), quickActionGroups)
         assertEquals(listOf(
             "settings.group.runBehavior",
             "settings.group.deployment",
             "settings.group.compiler",
-            "settings.group.integrations",
             "settings.group.advanced",
         ), settingGroupNames)
         val settingCheckboxes = settingGroupNames.sumOf { groupName ->
@@ -158,9 +156,6 @@ class JuggRunSettingsComponentTest {
         }
         assertEquals(9, settingCheckboxes)
         assertTrue(settingRows.containsAll(listOf(
-            "Install CLI and agent skills Install the Jugg CLI, agent skills, hooks, and required permissions.",
-            "Check Jugg updates Check whether a newer Jugg plugin is available.",
-            "Set custom server URL Configure the server used by Jugg services.",
             "Clear Jugg Build Delete Jugg project build data and reinitialize the project.",
             "Mark as project synced and re-init compiler Reload project information without running Gradle sync.",
             "Mark as Gradle compiled and re-init compiler Reuse the selected Jugg configuration outputs without building.",
@@ -171,10 +166,9 @@ class JuggRunSettingsComponentTest {
         assertNotNull(findNamedComponent<JBList<*>>(panel, "overview.changedFilesList"))
         assertNotNull(findNamedComponent<JBList<*>>(panel, "overview.recentRunsList"))
         assertTrue(actionTexts.containsAll(listOf(
-            "Fallback to Gradle", "Clear Jugg Build", "Exec remote CMD", "Restart App", "Clear app data",
-            "Report Issue", "Check updates", "Install CLI & Skill", "Install…", "Check now", "Clear…",
+            "Fallback to Gradle", "Clear Jugg Build", "Restart App", "Clear app data", "Clear…",
         )))
-        assertTrue("More…" !in actionTexts)
+        assertTrue(listOf("More…", "Ask AI", "Install CLI & Skill", "Report Issue", "Exec remote CMD", "Check updates").none { it in actionTexts })
     }
 
     @Test
@@ -362,17 +356,15 @@ class JuggRunSettingsComponentTest {
         val controller = Mockito.mock(JuggControlPanelController::class.java)
         val panel = createPanel(controller = controller)
 
-        findSettingAction(panel, "Set custom server URL").doClick()
         findSettingAction(panel, "Mark as project synced and re-init compiler").doClick()
         findSettingAction(panel, "Mark as Gradle compiled and re-init compiler").doClick()
 
-        Mockito.verify(controller).setCustomServerUrl()
         Mockito.verify(controller).markAsProjectSyncedAndReInitCompiler()
         Mockito.verify(controller).markAsGradleCompiledAndReInitCompiler()
     }
 
     @Test
-    fun `logs source filter should default to all and keep ide and cli mcp filters`() {
+    fun `logs source filter should default to all and keep ide filter`() {
         TestGlobal.init()
         val model = JuggControlPanelModel()
         val panel = createPanel(model = model)
@@ -396,16 +388,13 @@ class JuggRunSettingsComponentTest {
 
         val source = findNamedComponent<JComboBox<*>>(panel, "logs.source")!!
         val logs = findNamedComponent<JBList<JuggEvent>>(panel, "logs.events")!!
-        assertEquals(listOf("ALL", "IDE", "CLI / MCP"), (0 until source.itemCount).map(source::getItemAt))
+        assertEquals(listOf("ALL", "IDE"), (0 until source.itemCount).map(source::getItemAt))
         assertEquals(listOf("IDE compile", "MCP request"), listValues(logs).map(JuggEvent::title))
 
         source.selectedIndex = 1
         javax.swing.SwingUtilities.invokeAndWait {}
         assertEquals(listOf("IDE compile"), listValues(logs).map(JuggEvent::title))
 
-        source.selectedIndex = 2
-        javax.swing.SwingUtilities.invokeAndWait {}
-        assertEquals(listOf("MCP request"), listValues(logs).map(JuggEvent::title))
     }
 
     @Test
@@ -785,121 +774,26 @@ class JuggRunSettingsComponentTest {
     }
 
     @Test
-    fun `remote exclude patterns should round trip between settings and component`() {
+    fun `legacy remote credentials are hidden and cleared on save`() {
         val component = JuggRunSettingsComponent()
-        component.updateUi(JuggRunConfigurationOptions().apply {
+        val options = JuggRunConfigurationOptions().apply {
+            compileCommand = "./gradlew :app:assembleDebug"
             isRemoteCompile = true
-            syncMode = SyncMode.RSYNC_SIMPLE.modeName
-            remoteSyncExcludePatterns = "app/src/debug/mock/**\n**/*.keystore"
-        }, "jugg:test")
-
-        val textField = readPrivateField<JBTextField>(component, "remoteSyncExcludePatternsTextField")
-        assertEquals(
-            "local.properties; .idea/; *.iml; .git/objects/; .git/modules/; .cxx/",
-            textField.text,
-        )
-
-        textField.text = "local-temp/; **/*.dat"
-        val options = JuggRunConfigurationOptions()
+            remoteSshUser = "legacy-user"
+            remoteSshPassword = "legacy-password"
+            remoteSshIp = "legacy-host"
+            remoteSshPort = 22
+        }
+        component.updateUi(options, "jugg:test")
+        val template = options.toRunConfigurationTemplate()
+        assertFalse(template.isRemoteCompile)
+        assertNull(template.remoteSshPassword)
         component.updateJuggRunConfigurationOptions(options)
-
-        assertEquals("local-temp/; **/*.dat", options.remoteSyncExcludePatterns)
-        assertTrue(options.isRemoteSyncExcludePatternsCustomized)
-    }
-
-    @Test
-    fun `customized remote exclude patterns should display configured list and allow clearing`() {
-        val component = JuggRunSettingsComponent()
-        component.updateUi(JuggRunConfigurationOptions().apply {
-            isRemoteCompile = true
-            syncMode = SyncMode.RSYNC_SIMPLE.modeName
-            remoteSyncExcludePatterns = "local-temp/**"
-            isRemoteSyncExcludePatternsCustomized = true
-        }, "jugg:test")
-
-        val textField = readPrivateField<JBTextField>(component, "remoteSyncExcludePatternsTextField")
-        assertEquals("local-temp/**", textField.text)
-
-        textField.text = ""
-        val options = JuggRunConfigurationOptions()
-        component.updateJuggRunConfigurationOptions(options)
-
-        assertNull(options.remoteSyncExcludePatterns)
-        assertTrue(options.isRemoteSyncExcludePatternsCustomized)
-    }
-
-    @Test
-    fun `default remote exclude patterns should save as not customized`() {
-        val component = JuggRunSettingsComponent()
-        component.updateUi(JuggRunConfigurationOptions().apply {
-            isRemoteCompile = true
-            syncMode = SyncMode.RSYNC_SIMPLE.modeName
-            remoteSyncExcludePatterns = "local-temp/**"
-            isRemoteSyncExcludePatternsCustomized = true
-        }, "jugg:test")
-
-        val textField = readPrivateField<JBTextField>(component, "remoteSyncExcludePatternsTextField")
-        textField.text =
-            "local.properties; .idea/; *.iml; .git/objects/; .git/modules/; .cxx/"
-        val options = JuggRunConfigurationOptions()
-        component.updateJuggRunConfigurationOptions(options)
-
-        assertNull(options.remoteSyncExcludePatterns)
-        assertFalse(options.isRemoteSyncExcludePatternsCustomized)
-    }
-
-    @Test
-    fun `remote exclude patterns should use semicolon in tooltip without owning placeholder hint`() {
-        val component = JuggRunSettingsComponent()
-        val textField = readPrivateField<JBTextField>(component, "remoteSyncExcludePatternsTextField")
-
-        assertTrue(textField.emptyText.text.isNotBlank())
-        assertTrue(textField.emptyText.text.contains(";"))
-        assertTrue(textField.toolTipText.contains(";"))
-    }
-
-    @Test
-    fun `remote exclude patterns should explain rsync matching difference from gitignore`() {
-        val component = JuggRunSettingsComponent()
-        val label = readPrivateField<JLabel>(component, "remoteSyncExcludePatternsLabel")
-        val textField = readPrivateField<JBTextField>(component, "remoteSyncExcludePatternsTextField")
-
-        assertEquals("Exclude patterns:", label.text)
-        assertTrue(textField.toolTipText.contains("not gitignore"))
-        assertTrue(textField.toolTipText.contains("Default patterns"))
-        assertTrue(textField.toolTipText.contains("clear"))
-        assertTrue(textField.toolTipText.contains("applied as entered"))
-        assertTrue(textField.toolTipText.contains("Leading /"))
-        assertTrue(textField.toolTipText.contains(".gradle and build are always excluded"))
-    }
-
-    @Test
-    fun `remote single line fields should not stretch to exclude patterns height`() {
-        val component = JuggRunSettingsComponent()
-        component.updateUi(JuggRunConfigurationOptions().apply {
-            isRemoteCompile = true
-            syncMode = SyncMode.IFT.modeName
-        }, "jugg:test")
-
-        layoutInWideParent(component, width = 1200, height = component.preferredSize.height)
-
-        val userTextField = readPrivateField<JTextField>(component, "userTextField")
-        assertEquals(userTextField.preferredSize.height, userTextField.height)
-    }
-
-    @Test
-    fun `remote exclude patterns should use single line field height`() {
-        val component = JuggRunSettingsComponent()
-        component.updateUi(JuggRunConfigurationOptions().apply {
-            isRemoteCompile = true
-            syncMode = SyncMode.IFT.modeName
-        }, "jugg:test")
-
-        layoutInWideParent(component, width = 1200, height = component.preferredSize.height)
-
-        val userTextField = readPrivateField<JTextField>(component, "userTextField")
-        val excludePatternsTextField = readPrivateField<JBTextField>(component, "remoteSyncExcludePatternsTextField")
-        assertEquals(userTextField.height, excludePatternsTextField.height)
+        assertFalse(options.isRemoteCompile)
+        assertNull(options.remoteSshPassword)
+        assertNull(options.remoteSshUser)
+        assertNull(options.remoteSshIp)
+        assertEquals("./gradlew :app:assembleDebug", options.compileCommand)
     }
 
     private fun <T> readPrivateField(target: Any, fieldName: String): T {

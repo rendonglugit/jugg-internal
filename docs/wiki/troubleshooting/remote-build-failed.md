@@ -9,6 +9,9 @@ tags:
 
 # Remote compilation failed
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 Remote compilation includes local preparation, project synchronization, remote Gradle execution, artifact transfer, and local project information refresh. Start with the action for the visible symptom instead of checking each internal stage.
 
 ## Q: What should I do when the remote environment reports `/usr/bin/env: sh\r: No such file or directory`?

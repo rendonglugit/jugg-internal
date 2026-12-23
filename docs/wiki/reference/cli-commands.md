@@ -9,6 +9,9 @@ tags:
 
 # CLI commands
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 This page is a quick reference for `jugg` CLI commands and options. It does not explain when to use the CLI. See [Jugg CLI](../capabilities/tools/cli.md) for its scope and usage recommendations, and [CLI guide](../guide/cli.md) for step-by-step instructions.
 
 ## Command syntax

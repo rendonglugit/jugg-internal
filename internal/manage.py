@@ -35,8 +35,8 @@ def snapshot():
             continue
         selected = (name.startswith(("main/", "idea/", "jvmti_agent/", "deploy_compat/",
                                     "platform_compat/", "aapt2-inclink/", "cmd_line/", "custom_compilers/",
-                                    "gradle/", "docs/skills/", ".github/workflows/"))
-                    or name in ("build.gradle", "settings.gradle", "gradle.properties", "gradlew", "gradlew.bat")
+                                    "gradle/", "docs/skills/", "tools/", "third_party/", ".github/workflows/"))
+                    or name in ("build.gradle", "settings.gradle", "gradle.properties", "gradlew", "gradlew.bat", ".gitattributes", ".gitmodules")
                     or name in ("internal/manage.py", "internal/build.gradle", "internal/test_manage.py")
                     or "/src/test/java/com/sickworm/intellij/jugg/privacy/" in name)
         path = ROOT / name
@@ -87,20 +87,31 @@ def sync(ref):
 
 def inspect_jar(data, label):
     forbidden = (b"okhttp3/Request", b"java/net/HttpURLConnection", b"java/net/URLConnection",
-                 b"com/jcraft/jsch/JSch")
+                 b"com/jcraft/jsch/JSch", b"com/jcraft/jsch/Session", b"java/net/http/HttpClient")
     seen = set()
     with zipfile.ZipFile(io.BytesIO(data)) as jar:
         for name in jar.namelist():
+            if name.endswith("/InstallJuggSkillsDialog.class"):
+                raise SystemExit("Removed agent installation UI found in JAR")
+            if name.startswith("docs/skills/") or name.endswith("docs-skills.zip"):
+                raise SystemExit("Agent skills or CLI payload found in JAR")
             if name.endswith("config/servers.json"):
                 raise SystemExit("Backend server configuration found in JAR")
             if name == "META-INF/plugin.xml":
                 descriptor = jar.read(name).decode()
                 if "<id>com.sickworm.jugg.internal</id>" not in descriptor:
                     raise SystemExit("Unexpected plugin ID")
+                if any(action in descriptor for action in ("jugg.ReportIssueAction", "jugg.InstallSkillAction", "jugg.CheckJuggUpdateAction")):
+                    raise SystemExit("Disabled feature action found in plugin descriptor")
                 seen.add("descriptor")
             if name.startswith("com/sickworm/intellij/jugg/") and name.endswith(".class"):
-                if any(symbol in jar.read(name) for symbol in forbidden):
+                bytecode = jar.read(name)
+                if any(symbol in bytecode for symbol in forbidden):
                     raise SystemExit(f"Forbidden outbound transport in {label}!{name}")
+                if name.endswith("/McpLocalServer.class") and any(symbol in bytecode for symbol in (b"com/sun/net/httpserver", b"java/net/ServerSocket", b"java/net/InetSocketAddress")):
+                    raise SystemExit("MCP listener transport found in local-only plugin")
+                if name.endswith(("/JuggSkillInstaller.class", "/JuggHookInstaller.class", "/JuggCliAutoUpdater.class", "/CodexPermissionRuleInstaller.class")) and any(symbol in bytecode for symbol in (b"java/io/FileOutputStream", b"java/nio/file/Files", b"java/util/zip/ZipInputStream", b"java/lang/ProcessBuilder")):
+                    raise SystemExit("Agent installer/updater write implementation found in local-only plugin")
                 seen.add(name)
     return seen
 
@@ -111,16 +122,24 @@ def verify_zip(path):
         for entry in archive.namelist():
             if entry.endswith("config/servers.json"):
                 raise SystemExit("Backend server configuration found in ZIP")
+            if "/docs/skills/" in entry or entry.endswith("docs-skills.zip"):
+                raise SystemExit("Agent skills or CLI payload found in ZIP")
+            if re.match(r"(okhttp|jsch)-.*\.jar$", Path(entry).name):
+                raise SystemExit("Unused network transport library found in local-only ZIP")
             if entry.endswith(".jar"):
                 seen.update(inspect_jar(archive.read(entry), entry))
     required = ["server/JuggServer", "server/JuggServerChooser", "server/PublicUpdateChecker",
-                "diagnostics/IssueReportUploader", "gradle/compile/RemoteGradleCompileClient"]
+                "diagnostics/IssueReportUploader", "gradle/compile/RemoteGradleCompileClient",
+                "ai/mcp/McpLocalServer"]
     if "descriptor" not in seen or any("com/sickworm/intellij/jugg/" + name + ".class" not in seen for name in required):
         raise SystemExit("Plugin descriptor or privacy boundary classes missing")
-    print(f"Verified internal ID, no server config, and first-party outbound transport exclusions: {path.name}")
+    print(f"Verified local-only plugin ID, disabled feature packaging, and outbound transport exclusions: {path.name}")
 
 
 def build(offline=False):
+    if git("status", "--porcelain"):
+        raise SystemExit("Commit reviewed changes and remove untracked files before building a distributable plugin.")
+    revision = git("rev-parse", "HEAD")
     audit()
     run([sys.executable, "-m", "unittest", "internal.test_manage"])
     env = os.environ.copy()
@@ -139,6 +158,8 @@ def build(offline=False):
         args.append("--offline")
     run(args, env=env)
     audit()
+    if git("status", "--porcelain") or git("rev-parse", "HEAD") != revision:
+        raise SystemExit("Build changed checkout or revision; refusing distributable source archive.")
     artifacts = list((ROOT / "idea/build/distributions").glob("*.zip"))
     if len(artifacts) != 1:
         raise SystemExit("Expected exactly one plugin ZIP")
@@ -148,14 +169,17 @@ def build(offline=False):
     output.mkdir(exist_ok=True)
     shutil.copy2(artifact, output / artifact.name)
     source = output / "jugg-internal-source.tar.gz"
-    # Include working tree changes as well, so the supplied source matches the build.
+    # Only tracked, reviewed source from the clean checkout; never package local files or logs.
     import tarfile
     with tarfile.open(source, "w:gz", compresslevel=1) as tar:
-        for name in git("ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0"):
+        for name in git("ls-files", "--cached", "-z").split("\0"):
+            if not name:
+                continue
             path = ROOT / name
-            if name and path.is_file() and not path.is_symlink():
-                tar.add(path, arcname=name, recursive=False)
-    metadata = {"revision": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain")),
+            if path.is_symlink() or not path.is_file():
+                raise SystemExit(f"Cannot include non-regular tracked source: {name}")
+            tar.add(path, arcname=name, recursive=False)
+    metadata = {"revision": revision, "dirty": bool(git("status", "--porcelain")),
                 "upstream_reviewed": json.loads(BASELINE.read_text())["upstream"],
                 "files": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                           for p in (output / artifact.name, source)}}

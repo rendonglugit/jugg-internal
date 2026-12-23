@@ -98,26 +98,7 @@
             <add-to-group group-id="MainToolbarRight" anchor="first"/> <!-- new ui -->
         </action>
 
-        <action id="jugg.ReportIssueAction"
-                class="com.sickworm.intellij.jugg.ide.ui.ReportIssueAction"
-                text="Export Local Jugg Diagnostics"
-                description="Export redacted diagnostics locally"
-                icon="/res/icons/run_configuration.svg"
-        >
-        </action>
 
-        <action id="jugg.InstallSkillAction"
-                class="com.sickworm.intellij.jugg.ide.ui.InstallSkillAction"
-                text="Install Jugg Skills"
-                description="Install Jugg skills for AI clients (Codex / Claude Code / Gemini)"
-        >
-        </action>
 
-        <action id="jugg.CheckJuggUpdateAction"
-                class="com.sickworm.intellij.jugg.ide.ui.CheckJuggUpdateAction"
-                text="Check Jugg Update"
-                description="Check Jugg Update"
-        >
-        </action>
     </actions>
 </idea-plugin>

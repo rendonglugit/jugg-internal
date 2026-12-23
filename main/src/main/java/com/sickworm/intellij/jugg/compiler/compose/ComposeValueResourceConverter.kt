@@ -3,12 +3,10 @@ package com.sickworm.intellij.jugg.compiler.compose
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
-import org.xml.sax.ErrorHandler
-import org.xml.sax.SAXParseException
 import java.io.File
 import java.util.Base64
 import java.util.Locale
-import javax.xml.parsers.DocumentBuilderFactory
+import com.sickworm.intellij.jugg.compiler.manifest.LocalXml
 
 /**
  * Independently implements the Compose Multiplatform 1.7.3 CVR version 0 compatibility format.
@@ -41,26 +39,10 @@ class ComposeValueResourceConverter {
 
     private fun parse(inputFile: File): Document {
         return try {
-            secureDocumentBuilderFactory().newDocumentBuilder().apply {
-                setErrorHandler(object : ErrorHandler {
-                    override fun warning(exception: SAXParseException) = throw exception
-                    override fun error(exception: SAXParseException) = throw exception
-                    override fun fatalError(exception: SAXParseException) = throw exception
-                })
-            }.parse(inputFile)
+            LocalXml.parse(inputFile, namespaceAware = true)
         } catch (exception: Exception) {
             throw IllegalArgumentException("Malformed values XML: ${inputFile.absolutePath}", exception)
         }
-    }
-
-    private fun secureDocumentBuilderFactory(): DocumentBuilderFactory = DocumentBuilderFactory.newInstance().apply {
-        isNamespaceAware = true
-        isXIncludeAware = false
-        isExpandEntityReferences = false
-        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-        setFeature("http://xml.org/sax/features/external-general-entities", false)
-        setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-        setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
     }
 
     private fun readRecords(document: Document, inputFile: File): List<String> {

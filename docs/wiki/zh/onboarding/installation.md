@@ -27,13 +27,7 @@ Jugg 以 Android Studio 插件形式提供，无需修改工程现有代码或 `
 
 ## 2. 获取 Jugg 插件安装包
 
-可以从官方 GitHub Releases 获取插件包（通常为 `.zip` 格式）：
-
-- **[最新稳定版 Releases](https://github.com/tencentmusic/jugg/releases/latest)**：推荐日常团队开发使用。
-- **[最新 Canary 构建](https://github.com/tencentmusic/jugg/releases/download/canary-nightly/jugg-canary-nightly.zip)**：由维护者手动触发构建，包含最近一次发布时所选分支的功能。
-
-> [!NOTE]
-> 企业内网或特定团队如果部署了内部私有分发渠道，优先遵循团队内部版本指引。
+请从 [Jugg Internal Releases](https://github.com/rendonglugit/jugg-internal/releases) 获取已校验的纯本地 ZIP，或使用内部编译手册。旧预发布不包含本轮完整加固。
 
 ## 3. 在 Android Studio 中本地安装
 

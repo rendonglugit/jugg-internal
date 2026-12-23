@@ -10,6 +10,9 @@ tags:
 
 # MCP 与 CLI
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 MCP 和 CLI 是 Agent 或终端访问 Jugg 能力的工具入口。它们不重新实现编译、部署、测试或 UI 检查，而是把请求转给 IDE 插件里已经初始化好的 Jugg runtime。
 
 ## 自动化需要一个稳定入口，而不是另一套实现

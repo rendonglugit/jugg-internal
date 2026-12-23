@@ -9,6 +9,9 @@ tags:
 
 # MCP 工具
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 本页是 Jugg MCP 工具名、输入输出和公开可用性的参考入口。需要判断工作流时先看能力页；需要确认具体工具契约时看这里。
 
 运行时权威来源：MCP `tools/list`。

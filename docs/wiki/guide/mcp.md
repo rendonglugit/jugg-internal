@@ -9,6 +9,9 @@ tags:
 
 # MCP
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 Jugg MCP is a local JSON-RPC service that exposes plugin features to agents. It uses the same underlying features as the CLI. The CLI wraps MCP in a command-line interface and is usually better suited to everyday agent use.
 
 > [!TIP]

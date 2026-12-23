@@ -10,6 +10,9 @@ tags:
 
 # Agent Skills
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 Agent Skills are Jugg workflow entry points for AI coding assistants. They turn “change code -> compile -> deploy -> verify -> continue iterating” in an Android project into an executable process and use Jugg CLI to call compilation, deployment, testing, and runtime observation capabilities inside the IDE plugin.
 
 ## Supported tasks

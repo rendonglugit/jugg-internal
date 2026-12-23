@@ -10,6 +10,9 @@ tags:
 
 # Jugg 后台项目配置下发
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 项目配置下发用于把团队默认配置集中放在后台。插件检查更新时会携带当前项目名，后台可以返回该项目的 `customConfigJson`，插件随后将配置应用到本地项目。
 
 ## 适合下发什么

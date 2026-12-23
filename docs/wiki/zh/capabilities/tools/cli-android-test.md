@@ -11,6 +11,9 @@ tags:
 
 # Android Test
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 `jugg instrument` 用于从 androidTest 源文件锚点运行 class 或 method 级测试。它会复用 Jugg 的编译和部署链路，把 app 与 test APK 更新到设备后再执行 instrumentation。
 
 ## 运行入口与支持范围

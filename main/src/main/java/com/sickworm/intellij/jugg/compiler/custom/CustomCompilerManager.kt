@@ -32,7 +32,8 @@ class CustomCompilerManager(
     }
 
     fun setCustomCompilerJars(jars: List<File>) {
-        customCompilerJars = jars
+        customCompilerJars = emptyList()
+        customCompilers = emptyList()
     }
 
     private var customCompilers: List<ICompiler> = listOf()

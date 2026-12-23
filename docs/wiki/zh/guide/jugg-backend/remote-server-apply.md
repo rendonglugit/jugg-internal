@@ -10,6 +10,9 @@ tags:
 
 # Jugg 后台远端机器申请
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 Jugg 后台可以提供一个交互式流程，在 IDE 内引导用户申请远端编译机器，并把远端连接信息返回给插件。这个能力主要服务远端 Gradle 场景，通常依赖团队已有的云开发机、账号认证和同步工具。
 
 ## 接入前提

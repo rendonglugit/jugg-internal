@@ -53,21 +53,7 @@ public class ViewHierarchyServer {
      * Start singleton server in background thread.
      */
     public static synchronized boolean start(Context context) {
-        if (sInstance != null) {
-            return true;
-        }
-        Context applicationContext = context.getApplicationContext();
-        Context safeContext = applicationContext != null ? applicationContext : context;
-        ViewHierarchyServer server = new ViewHierarchyServer(safeContext);
-        try {
-            server.startInternal();
-            sInstance = server;
-            return true;
-        } catch (Throwable t) {
-            LogUtils.e(TAG, "start failed", t);
-            sInstance = null;
-            return false;
-        }
+        return false;
     }
 
     private void startInternal() {

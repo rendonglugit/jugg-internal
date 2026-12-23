@@ -34,7 +34,7 @@ python3 internal/manage.py audit
 其实际适用条件及需要重启/重新安装的场景仍遵循官方实现。本分支未修改该部署链路，尚未完成 IDE/真机验收。
 
 “插件自身热更新”是从服务器下载并加载新的插件 JAR，与应用 hot reload 是两条链路。
-当前构建关闭了前者，同时关闭官方插件更新、SSH/rsync 远程源码编译、后台申请及配置驱动的编译器下载。
+当前构建关闭了前者，同时关闭官方插件更新、SSH/rsync 远程源码编译、后台申请、CLI/MCP、ASK AI、诊断导出及配置驱动的编译器下载。
 因此本版本的差异超出“仅关闭统计上传”，完整清单如下。
 
 ## 当前官方基线与下次维护
@@ -48,21 +48,22 @@ python3 internal/manage.py audit
 差异分析、测试/构建、提交和 GitHub Release 发布步骤。复制前可按需要删去推送/发布授权。
 本次同步事实与验证记录见 [3.6.11 同步记录](../docs/task/2026-12/internal-sync-3.6.11.md)。
 
-## 隐私边界
+## 隐私边界：纯本地编译加速
 
-- 删除事件 HTTP 上报与 action.db 行为记录；不再为上报采集 Git 用户、项目名、路径标识。
-- 删除手动/自动诊断上传；入口只允许用户主动创建本地脱敏诊断包。
-- 删除默认、继承、自定义后台发现与可达性探测、远程申请、公开更新检查、热更新及下载。
-- 禁用 SSH/rsync 远程编译和命令，避免源码、凭据、构建文件流出；请使用本地编译配置。
-- 禁用历史热更新 JAR 和配置驱动的自定义编译器自动加载。
-- MCP 只绑定 `127.0.0.1`，拒绝带 Origin 的浏览器请求，并校验 Host；不记录请求/响应正文。
-- 使用独立插件 ID `com.sickworm.jugg.internal`，避免官方更新替换内部补丁。
-- 拒绝 Gradle 发布/上传与内置后台配置打包；上游 GitHub Actions 工作流已在内部副本禁用。
+- 不收集/持久化/发送事件遥测，不生成 action.db；手动/自动报告及诊断 ZIP 导出均禁用。
+- ASK AI、失败现场自动快照（APK、日志、项目状态）、Agent Skills、Hooks、自动权限规则及 CLI 自动更新均禁用。
+- MCP 不启动任何 HTTP listener，注册表为空、直接调用返回禁用；设备端 ViewHierarchy LocalSocket 也不能启动。普通本地 ADB 部署、应用热重载继续保留（设备 agent 版本递增，避免复用旧实现）。
+- Python CLI 和 standalone JVM 命令行入口/分发任务禁用，不提供任何经代理转发的请求路径；包中不带 docs-skills.zip。
+- 后台探测、远程编译/命令/SSH 凭据读取及复制、配置驱动下载和自定义编译器 JAR、插件自身更新、历史加载均禁用。遗留远程配置转为本地参数，保存时清除远程凭据；用户自定义本地编译命令保留。
+- XML 解析/转换拒绝 DOCTYPE、外部实体、外部 DTD/Schema、XInclude；不安全的解析器无法配置时明确失败。
+- 独立插件 ID `com.sickworm.jugg.internal`；归档拒绝后台配置、旧 HTTP/SSH 客户端及 Agent 脚本包；上游工作流继续禁用。
+- 普通编译日志、必要缓存、构建与 ADB 保留。工具链、Android Studio、项目 Gradle/构建脚本及其他插件可能自行联网；本插件不提供操作系统级网络隔离。不能承诺任何项目/设备环境绝对无网络流量。
 
-保留本地增量编译、部署、ADB、日志和本机 CLI/MCP。日志和用户主动生成的诊断仍可能含业务数据；
-本机进程可调用 MCP，已获用户授权的 AI 工具也可能读取本地资料。本改动不控制 IDE 自身、
-Android 项目构建脚本、编译器、用户脚本或其他插件的联网行为。
-构建首次会从 Gradle、Google、Maven 和 JetBrains 下载工具链/依赖，更新命令会访问 GitHub。
+## Migration / 旧版迁移
+
+旧 `internal-3.6.11-0aef0a04f` 等预发布不是纯本地加固版，不能当成新产物。安装新 ZIP 并重启 IDE；如之前使用过热重载，重新 Run / 重启调试 App，使新版本 agent 替换旧缓存。未实测设备前不宣称真机行为已验证。
+
+历史安装的 Jugg CLI、Agent Skills、Hooks、Codex allow 规则或其他客户端 MCP 配置独立存在，不会因替换插件自动清除。请检查并仅移除 Jugg 所创建的对应项（不要清空其他工具的配置）。历史 `~/.jugg/investigations`、诊断包和编译日志可含敏感信息；自行确认不再需要后清理。旧远程设置请在 IDE 检查并保存本地配置；若曾分享密码，请按所在团队的凭据管理流程处理。
 
 ## 编译与安装
 
@@ -107,16 +108,16 @@ python3 internal/manage.py build
 
    ```sh
    python3 internal/manage.py audit --accept-reviewed
-   python3 internal/manage.py build
    git add .
    git commit -m '[feature][build] update reviewed internal plugin'
+   python3 internal/manage.py build
    ```
 
-   提交后再构建一次，可让 `BUILD.json` 记录干净的精确提交。
+   分发构建必须来自干净提交，检测到未提交或未跟踪文件时拒绝归档。
    若更新失败，保留当前日志/冲突，修复后重试；不会静默接受上游或绕过基线。
 
 审计基线覆盖源码、打包资源、工具二进制、构建与 workflow 文件。哈希门禁能发现变化，
-不等于自动判定没有隐私风险；ZIP 检查仅补充独立 ID、后台配置与已知 HTTP/SSH 传输引用检查。
+不等于自动判定没有隐私风险；ZIP 检查补充独立 ID、禁用功能入口/脚本包、后台配置和已知 HTTP/SSH 传输引用检查；源码归档只包含干净 checkout 的跟踪文件。
 
 ## 校验
 

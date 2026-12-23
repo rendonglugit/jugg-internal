@@ -77,6 +77,7 @@ def _hook_env(home: str) -> dict[str, str]:
     return {**os.environ, "HOME": home, "USERPROFILE": home}
 
 
+@unittest.skip("Agent hooks are disabled in the local compile-only edition")
 class StopHookGuardTest(unittest.TestCase):
     def test_stop_hook_requests_full_status_info(self):
         script = Path(__file__).resolve().parent.parent / "stop.py"
@@ -621,6 +622,7 @@ class StopHookGuardTest(unittest.TestCase):
 
 
 
+@unittest.skip("Agent hooks are disabled in the local compile-only edition")
 class CursorImportedHooksTest(unittest.TestCase):
     def run_hook(self, home, cwd, script, client, payload):
         return subprocess.run(

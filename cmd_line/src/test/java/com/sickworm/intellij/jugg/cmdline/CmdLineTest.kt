@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+@org.junit.Ignore("Standalone CLI is disabled in the local compilation edition")
 class CmdLineTest {
 
     private val demoProjectDir = File("../android_demo_project").absoluteFile.normalize()

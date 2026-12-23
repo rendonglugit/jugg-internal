@@ -43,6 +43,7 @@ class PortCacheTest(unittest.TestCase):
         self.assertEqual(jugglib.read_port_cache(), "12323")
 
 
+@unittest.skip("CLI is disabled in the local compile-only edition")
 class ResolvePortTest(unittest.TestCase):
 
     def setUp(self):
@@ -157,6 +158,7 @@ class ProjectDirOverrideTest(unittest.TestCase):
         self.assertEqual(result, "/manual/project")
 
 
+@unittest.skip("CLI is disabled in the local compile-only edition")
 class JuggGlobalProjectDirTest(unittest.TestCase):
 
     def tearDown(self):
@@ -189,6 +191,7 @@ class JuggGlobalProjectDirTest(unittest.TestCase):
         self.assertEqual(jugglib.project_dir_override, "/manual/project")
 
 
+@unittest.skip("CLI is disabled in the local compile-only edition")
 class JuggHelpTest(unittest.TestCase):
 
     def _run_main(self, argv):

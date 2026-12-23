@@ -6,7 +6,6 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ProjectManager
 import com.sickworm.intellij.jugg.ide.SyncEvent
 import com.sickworm.intellij.jugg.ide.IJuggManagerCaller
-import com.sickworm.intellij.jugg.ai.mcp.McpLocalServer
 import com.sickworm.intellij.jugg.project.ProjectDirNormalizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +42,6 @@ object JuggInitializer {
         instanceSet[projectDir] = instance
         instance.init()
 
-        McpLocalServer.start()
     }
 
     @Synchronized
@@ -51,9 +49,6 @@ object JuggInitializer {
         val instance = instanceSet.remove(project.bashPathOrDefault)
         instance?.release()
 
-        if (instanceSet.isEmpty()) {
-            McpLocalServer.stop()
-        }
     }
 
     @Synchronized

@@ -10,6 +10,9 @@ tags:
 
 # Jugg CLI
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 Jugg CLI is the command-line entry point through which Agents and terminal users access Jugg plugin capabilities. It wraps MCP tools in stable subcommands and handles project resolution, port discovery, asynchronous compilation polling, and human- or script-oriented output formats.
 
 This page explains which tasks the CLI supports and when it is appropriate. For exact commands, arguments, and aliases, see [CLI command reference](../../reference/cli-commands.md).

@@ -10,6 +10,9 @@ tags:
 
 # MCP and CLI
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 MCP and CLI are tool entry points through which an Agent or terminal accesses Jugg capabilities. They do not reimplement compilation, deployment, testing, or UI inspection. Instead, they forward requests to the initialized Jugg runtime inside the IDE plugin.
 
 ## Automation needs a stable entry point, not another implementation

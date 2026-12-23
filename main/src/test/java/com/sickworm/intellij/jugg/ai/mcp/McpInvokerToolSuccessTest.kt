@@ -474,10 +474,10 @@ class McpInvokerToolSuccessTest : McpInvokerTestBase() {
     }
 
     @Test
-    fun testDefaultRegistryDoesNotExposeLayoutVerify() {
+    fun testDefaultRegistryDoesNotExposeAnyTools() {
         val toolNames = McpToolActionRegistry.defaultActions().map { it.toolName }
 
-        Assert.assertFalse(toolNames.contains(McpToolActionRegistry.ToolNames.LAYOUT_VERIFY))
+        Assert.assertTrue(toolNames.isEmpty())
     }
 
     @Test

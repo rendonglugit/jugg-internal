@@ -165,62 +165,13 @@ class IdeaForceGradleCompileHelper(
         return toExecutionResult(runResult, result.detail)
     }
 
-    override fun resolveExecutionType(): String {
-        val options = resolveJuggRunConfigurationOptions() ?: return "local"
-        return if (options.isRemoteCompile) "remote" else "local"
-    }
+    override fun resolveExecutionType(): String = "local"
 
-    override fun requestRemoteSshInfo(
-        requestedBy: String,
-        reason: String,
-    ): RemoteSshInfoResult {
-        val options = resolveJuggRunConfigurationOptions()
-        if (options == null) {
-            return RemoteSshInfoResult(
-                approved = false,
-                message = "request_remote_ssh_info failed. Reason: Jugg run configuration not found.",
-            )
-        }
-        if (!options.isRemoteCompile) {
-            return RemoteSshInfoResult(
-                approved = false,
-                message = "request_remote_ssh_info failed. Reason: current run configuration is not remote compile.",
-            )
-        }
-        val confirmContent = buildString {
-            append("<html>Allow exposing remote SSH login info?<br/>")
-            append("Requester: ").append(requestedBy).append("<br/>")
-            append("Reason: ").append(reason).append("<br/>")
-            append("Target: ").append(options.remoteSshUser).append("@").append(options.remoteSshIp)
-                .append(":").append(options.remoteSshPort).append("</html>")
-        }
-        val confirmed = CommonConfirmDialog.showAndGetResult(
-            title = "Confirm Remote SSH Info Access",
-            content = confirmContent,
-            okButtonText = "Allow",
-            cancelButtonText = "Deny",
+    override fun requestRemoteSshInfo(requestedBy: String, reason: String): RemoteSshInfoResult =
+        RemoteSshInfoResult(
+            approved = false,
+            message = "Remote SSH credentials are unavailable in the local-only edition.",
         )
-        userActions?.recordUserAction(
-            action = if (confirmed) "confirmed" else "canceled",
-            title = "Confirm Remote SSH Info Access",
-            status = if (confirmed) JuggEvent.Status.SUCCEEDED else JuggEvent.Status.CANCELED,
-        )
-        if (!confirmed) {
-            return RemoteSshInfoResult(
-                approved = false,
-                message = "request_remote_ssh_info failed. Reason: IDE confirmation denied by user.",
-            )
-        }
-        return RemoteSshInfoResult(
-            approved = true,
-            message = "request_remote_ssh_info executed successfully.",
-            user = options.remoteSshUser,
-            ip = options.remoteSshIp,
-            port = options.remoteSshPort,
-            password = options.remoteSshPassword,
-            sshLoginCommand = "ssh ${options.remoteSshUser}@${options.remoteSshIp} -p ${options.remoteSshPort}",
-        )
-    }
 
     private fun tryRunFirstConfiguration(juggConfigurationRunner: IJuggConfigurationRunner, logger: Logger) {
         CoroutineScope(Dispatchers.IO).launch {

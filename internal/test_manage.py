@@ -47,6 +47,25 @@ class InternalMaintenanceTest(unittest.TestCase):
                 manage.sync("main")
             run.assert_not_called()
 
+    def test_build_refuses_dirty_source_before_running_build_tools(self):
+        with patch.object(manage, "git", return_value="?? local-secrets.txt"), patch.object(manage, "run") as run:
+            with self.assertRaises(SystemExit):
+                manage.build()
+            run.assert_not_called()
+
+    def test_zip_guard_rejects_local_only_feature_payload(self):
+        for entry, data in (
+            ("jugg/docs/skills/docs-skills.zip", b"payload"),
+            ("jugg/lib/okhttp-4.12.0.jar", b"library"),
+            ("jugg/lib/jsch-0.2.16.jar", b"library"),
+        ):
+            with tempfile.TemporaryDirectory() as directory:
+                artifact = Path(directory) / "plugin.zip"
+                with zipfile.ZipFile(artifact, "w") as archive:
+                    archive.writestr(entry, data)
+                with self.assertRaises(SystemExit):
+                    manage.verify_zip(artifact)
+
     def test_zip_guard_rejects_backend_config_and_outbound_transport(self):
         for forbidden in ("jugg/config/servers.json", "jugg/lib/main.jar"):
             with tempfile.TemporaryDirectory() as directory:

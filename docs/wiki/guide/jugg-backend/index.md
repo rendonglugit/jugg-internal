@@ -9,6 +9,9 @@ tags:
 
 # Jugg backend
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 Jugg can connect to an HTTP backend for centralized plugin upgrades, hot updates, project defaults, usage events, and remote-machine applications. A backend is not required to run Jugg. Local features such as incremental compilation, deployment, CLI, and MCP remain available without one. When a backend is available, both manual reports and automatic failure-log uploads go to it; without one, automatic uploads are skipped.
 
 Public builds from GitHub Releases and JetBrains Marketplace do not include a predefined server list. A fresh public installation without backend configuration does not connect to a backend automatically. Teams can use `buildPluginInternal` to bundle a server list. After an internal build that supports configuration inheritance runs, the IDE remembers that list. Upgrading to a public build then retains the internal defaults, including automatic server selection and backend connections. The list is stored in global IDE settings, so cleaning a project's build directory or opening another project does not remove it. An explicitly configured Custom Server takes priority; clearing it to restore defaults returns to the remembered list.

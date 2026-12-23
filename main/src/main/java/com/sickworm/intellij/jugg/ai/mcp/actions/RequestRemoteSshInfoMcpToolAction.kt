@@ -41,43 +41,12 @@ class RequestRemoteSshInfoMcpToolAction : McpToolAction {
         ),
     )
 
-    override fun execute(arguments: Map<String, Any?>, runtime: IMcpRuntime): McpToolResult {
-        val reason = (arguments["reason"] as? String)?.trim().orEmpty()
-        if (reason.isBlank()) {
-            return McpToolResult(
-                status = McpToolStatus.ERROR,
-                message = "request_remote_ssh_info failed. Reason: reason is required.",
-                data = emptyMap<String, Any>(),
-                artifacts = emptyList(),
-                errorCode = McpErrorCode.INVALID_PARAMS,
-            )
-        }
-        val requestedBy = (arguments["requestedBy"] as? String)?.trim().takeUnless { it.isNullOrEmpty() } ?: "mcp_agent"
-        val info = runtime.forceGradleCompileHelper.requestRemoteSshInfo(
-            requestedBy = requestedBy,
-            reason = reason,
-        )
-        if (!info.approved) {
-            return McpToolResult(
-                status = McpToolStatus.ERROR,
-                message = info.message,
-                data = emptyMap<String, Any>(),
-                artifacts = emptyList(),
-                errorCode = McpErrorCode.INTERNAL_ERROR,
-            )
-        }
-        return McpToolResult(
-            status = McpToolStatus.OK,
-            message = info.message,
-            data = mapOf(
-                "user" to info.user,
-                "ip" to info.ip,
-                "port" to info.port,
-                "password" to info.password,
-                "sshLoginCommand" to info.sshLoginCommand,
-            ),
+    override fun execute(arguments: Map<String, Any?>, runtime: IMcpRuntime): McpToolResult =
+        McpToolResult(
+            status = McpToolStatus.ERROR,
+            message = "Remote SSH credentials are unavailable in the local-only edition.",
+            data = emptyMap<String, Any>(),
             artifacts = emptyList(),
-            errorCode = null,
+            errorCode = McpErrorCode.INTERNAL_ERROR,
         )
-    }
 }

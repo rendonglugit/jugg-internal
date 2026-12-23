@@ -11,6 +11,9 @@ tags:
 
 # Runtime and devices
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 Runtime and device commands inspect the current Jugg status, device list, Activity stack, and app log window outside compilation and deployment. Agents commonly use them to decide whether to compile, deploy, wait for logs, or resolve a device problem first.
 
 ## Supported tasks

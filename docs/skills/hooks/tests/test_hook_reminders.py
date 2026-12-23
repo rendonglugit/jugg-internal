@@ -83,6 +83,7 @@ def _hook_env(home: str, **extra: str) -> dict[str, str]:
 SESSION_WRITE_FILE_NAMES_KEY = "sessionWriteFileNames"
 
 
+@unittest.skip("Agent hooks are disabled in the local compile-only edition")
 class HookReminderDecisionTest(unittest.TestCase):
     def test_start_hook_only_logs_without_status_or_state(self):
         script = Path(__file__).resolve().parent.parent / "start.py"

@@ -677,54 +677,7 @@ def read_status_snapshot(
     cwd: str,
     timeout_seconds: float | None = None,
 ) -> dict[str, Any] | None:
-    jugg_cli = jugg_cli_path(home)
-    if not jugg_cli.exists():
-        debug_log("JUGG-HOOK", f"skip: jugg cli not found path={jugg_cli}")
-        return None
-
-    try:
-        result = subprocess.run(
-            [
-                *jugg_cli_command(home),
-                "--console=json",
-                "status",
-                "--refresh-changes",
-                "true",
-                "--full-info",
-                "true",
-            ],
-            capture_output=True,
-            text=True,
-            cwd=cwd,
-            check=False,
-            timeout=timeout_seconds,
-        )
-    except subprocess.TimeoutExpired:
-        debug_log("JUGG-HOOK", f"skip: jugg status timeout after {timeout_seconds}s")
-        return None
-    except OSError as error:
-        debug_log("JUGG-HOOK", f"skip: jugg status failed to start error={error}")
-        return None
-    if result.returncode != 0:
-        stderr_line = (result.stderr or "").strip().splitlines()
-        stderr_hint = stderr_line[0] if stderr_line else ""
-        debug_log("JUGG-HOOK", f"skip: jugg status failed code={result.returncode} stderr={stderr_hint!r}")
-        return None
-    try:
-        structured = json.loads(result.stdout.strip() or "{}")
-    except json.JSONDecodeError:
-        debug_log("JUGG-HOOK", "skip: jugg status output is not valid json")
-        return None
-    if structured.get("status") != "OK":
-        debug_log(
-            "JUGG-HOOK",
-            f"skip: jugg status not OK status={structured.get('status')!r} message={structured.get('message')!r}",
-        )
-        return None
-    if not status_allows_hooks(structured):
-        debug_log("JUGG-HOOK", "skip: project has not been full compiled by Jugg")
-        return None
-    return structured if isinstance(structured, dict) else None
+    return None
 
 
 def emit_cursor_empty_response(client: str) -> None:

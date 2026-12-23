@@ -18,9 +18,10 @@ gradle.projectsEvaluated {
 gradle.taskGraph.whenReady { graph ->
     def forbidden = graph.allTasks.findAll {
         it.name.toLowerCase(Locale.ROOT).matches('(publish|upload).*') ||
-                it.name in ['buildPluginInternal', 'prepareInternalServers', 'validateInternalServers']
+                it.name in ['buildPluginInternal', 'prepareInternalServers', 'validateInternalServers'] ||
+                (it.project.path == ':cmd_line' && it.name in ['distZip', 'distTar', 'installDist', 'run', 'startScripts'])
     }
     if (!forbidden.isEmpty()) {
-        throw new GradleException("Publishing and backend-enabled packaging are disabled: ${forbidden*.path}")
+        throw new GradleException("Publishing, backend and standalone CLI packaging are disabled: ${forbidden*.path}")
     }
 }

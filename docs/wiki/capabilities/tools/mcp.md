@@ -10,6 +10,9 @@ tags:
 
 # MCP for Agents
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 Jugg MCP is a local JSON-RPC interface exposed by the IDE plugin to Agents. Agents can use it to list projects, trigger compilation and deployment, query status, read the UI hierarchy, locate Views, perform input, and wait for log results.
 
 ## Input and output boundaries

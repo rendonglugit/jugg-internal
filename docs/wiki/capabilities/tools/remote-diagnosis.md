@@ -10,6 +10,9 @@ tags:
 
 # Remote diagnosis
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 Remote diagnosis requests SSH troubleshooting information from the user when local logs and Jugg CLI results are insufficient to locate a problem. It is not the default debugging entry point and is used only when remote build environment or device context is needed.
 
 ## Applicable scenarios

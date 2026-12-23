@@ -9,6 +9,9 @@ tags:
 
 # MCP
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 Jugg MCP 是插件暴露给 Agent 的本地 JSON-RPC 服务。它与 CLI 使用同一组底层能力；CLI 是对 MCP 的命令行封装，通常更适合 Agent 日常使用。
 
 > [!TIP]

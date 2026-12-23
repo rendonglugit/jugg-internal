@@ -235,7 +235,7 @@ class JuggControlPanel(
         add(recentRunDetails)
     }
 
-    private fun createQuickActions(): JComponent = JPanel(GridLayout(1, 3, JBUI.scale(16), 0)).transparent().apply {
+    private fun createQuickActions(): JComponent = JPanel(GridLayout(1, 2, JBUI.scale(16), 0)).transparent().apply {
         name = "quickActions"
         add(actionGroup("Build",
             actionLink("Fallback to Gradle", controller::fullGradleBuild),
@@ -243,11 +243,6 @@ class JuggControlPanel(
         add(actionGroup("Device",
             actionLink("Restart App", controller::restartApp),
             actionLink("Clear app data", controller::cleanAndReinstall)))
-        add(actionGroup("Jugg Plugin",
-            actionLink("Ask AI", controller::askAi),
-            actionLink("Export local diagnostics", controller::reportIssue),
-            actionLink("Check updates", controller::checkUpdates),
-            actionLink("Install CLI & Skill", controller::installSkills)))
     }
 
     private fun lastDeploySection(): JComponent = overviewSection("Last deploy", "lastDeploy") {
@@ -297,10 +292,10 @@ class JuggControlPanel(
             emptyText.text = "Search events"
         }
         logSearch = search
-        val sourceFilter = ComboBox(arrayOf("ALL", "IDE", "CLI / MCP")).apply {
+        val sourceFilter = ComboBox(arrayOf("ALL", "IDE")).apply {
             name = "logs.source"
             addActionListener {
-                selectedLogSource = listOf("all", "ide", "mcp")[selectedIndex]
+                selectedLogSource = listOf("all", "ide")[selectedIndex]
                 refreshLogs()
             }
         }
@@ -377,10 +372,6 @@ class JuggControlPanel(
                 settingToggle("Use project Kotlin compiler", "Matches the compiler configured by the project.", JuggControlPanelController.Setting.PROJECT_KOTLIN),
                 settingToggle("Backup classpath", "May improve recovery at the cost of extra storage.", JuggControlPanelController.Setting.BACKUP_CLASSPATH),
                 settingToggle("Gradle fallback compile no daemon", "Adds --no-daemon to Gradle fallback compile commands.", JuggControlPanelController.Setting.GRADLE_COMPILE_NO_DAEMON)),
-            settingGroup("Integrations", "integrations",
-                settingAction("Install CLI and agent skills", "Install the Jugg CLI, agent skills, hooks, and required permissions.", "Install…", controller::installSkills),
-                settingAction("Check Jugg updates", "Check whether a newer Jugg plugin is available.", "Check now", controller::checkUpdates),
-                settingAction("Set custom server URL", "Configure the server used by Jugg services.", "Set…", controller::setCustomServerUrl)),
             settingGroup("Advanced", "advanced",
                 settingAction("Clear Jugg Build", "Delete Jugg project build data and reinitialize the project.", "Clear…", controller::resetJuggCache),
                 settingAction("Mark as project synced and re-init compiler", "Reload project information without running Gradle sync.", "Mark synced…", controller::markAsProjectSyncedAndReInitCompiler),

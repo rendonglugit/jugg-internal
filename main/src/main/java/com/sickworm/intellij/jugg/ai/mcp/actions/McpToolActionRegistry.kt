@@ -4,7 +4,7 @@ package com.sickworm.intellij.jugg.ai.mcp.actions
  * McpToolActionRegistry registers and looks up mcp tool handlers.
  */
 class McpToolActionRegistry(
-    actions: List<McpToolAction> = defaultActions(),
+    actions: List<McpToolAction> = emptyList(),
 ) {
 
     /**
@@ -62,27 +62,7 @@ class McpToolActionRegistry(
             ToolNames.VERSION,
         )
 
-        fun defaultActions(): List<McpToolAction> {
-            return listOf(
-                ListProjectsMcpToolAction(),
-                RestartAppMcpToolAction(),
-                CompileOnlyMcpToolAction(),
-                CompileAndDeployMcpToolAction(),
-                InstrumentMcpToolAction(),
-                CleanReinstallApkMcpToolAction(),
-                ForceGradleCompileMcpToolAction(),
-                GetCompileStatusMcpToolAction(),
-                RequestRemoteSshInfoMcpToolAction(),
-                DeviceListMcpToolAction(),
-                LayoutDumpMcpToolAction(),
-                UiFindMcpToolAction(),
-                EvalViewMcpToolAction(),
-                ActivityStackMcpToolAction(),
-                TapMcpToolAction(),
-                GetStatusMcpToolAction(),
-                VersionMcpToolAction(),
-                WaitLogsMcpToolAction(),
-            )
-        }
+        fun defaultActions(): List<McpToolAction> = emptyList()
+
     }
 }

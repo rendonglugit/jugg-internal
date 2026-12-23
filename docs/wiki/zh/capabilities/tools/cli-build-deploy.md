@@ -10,6 +10,9 @@ tags:
 
 # 构建与部署
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 构建与部署命令用于让 Agent 或终端用户在不离开命令行的情况下触发 Jugg 编译、部署、Gradle 回退、清数据重装和 App 重启。
 
 ## 操作场景

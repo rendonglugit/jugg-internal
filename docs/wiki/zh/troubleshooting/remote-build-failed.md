@@ -9,6 +9,9 @@ tags:
 
 # 云端编译失败
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 云端编译包含本地准备、工程同步、远端 Gradle、产物回传和本地工程信息刷新。先根据可见现象执行对应操作，不需要从内部阶段逐项检查。
 
 ## Q：远端提示 `/usr/bin/env: sh\r: No such file or directory` 怎么办？

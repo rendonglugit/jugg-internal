@@ -11,6 +11,9 @@ tags:
 
 # Android Test
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 `jugg instrument` runs class- or method-level tests from an androidTest source-file anchor. It reuses Jugg's compilation and deployment flow to update the app and test APKs on the device before executing instrumentation.
 
 ## Run entry points and supported scope

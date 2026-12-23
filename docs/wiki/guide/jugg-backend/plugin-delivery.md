@@ -10,6 +10,9 @@ tags:
 
 # Jugg backend plugin distribution and hot updates
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 A Jugg backend can provide two kinds of updates: full plugin package upgrades and hot updates. Full packages suit normal releases, while hot updates distribute plugin JAR changes without immediately replacing the entire package.
 
 ## Full plugin package upgrades

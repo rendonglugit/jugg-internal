@@ -2,11 +2,10 @@
 
 package com.sickworm.intellij.jugg.diagnostics
 
-import okhttp3.OkHttpClient
 import java.net.URI
 
 /** Compatibility boundary: no HTTP client is created or invoked and no file is read. */
-class IssueReportUploader(client: OkHttpClient? = null) {
+class IssueReportUploader(client: Any? = null) {
     fun upload(
         bundle: IssueReportBundle,
         autoUpload: IssueReportAutoUpload? = null,

@@ -10,6 +10,9 @@ tags:
 
 # Jugg backend remote-machine application
 
+> **Jugg Internal local-only:** This feature is disabled in this fork. The material below describes upstream behavior only; do not install or enable it for the internal edition. See [internal releases](https://github.com/rendonglugit/jugg-internal/releases).
+
+
 A Jugg backend can provide an interactive flow that guides users through applying for a remote build machine in the IDE and returns the connection information to the plugin. This feature primarily supports Remote Gradle and usually depends on an existing team platform for cloud development machines, account authentication, and synchronization tools.
 
 ## Integration requirements

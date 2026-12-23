@@ -10,6 +10,9 @@ tags:
 
 # Jugg 后台插件分发与热更新
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 Jugg 后台可以提供两类更新能力：完整插件包升级和热更新。完整插件包适合常规版本发布；热更新适合在不立即更换整包的情况下下发插件 jar 更新。
 
 ## 完整插件包升级

@@ -98,24 +98,7 @@ def _summarize_probe_exception(exc: Exception) -> PortProbeResult:
 
 
 def _probe_port(port: int) -> PortProbeResult:
-    """Ping a port and keep the failure reason for diagnostics."""
-    try:
-        body = json.dumps({
-            "jsonrpc": "2.0", "id": 1, "method": "ping", "params": {}
-        }).encode()
-        req = urllib.request.Request(
-            f"http://localhost:{port}/jugg-mcp",
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=1) as resp:
-            data = resp.read().decode()
-            if '"jsonrpc"' in data:
-                return PortProbeResult(True, "ok", False)
-            return PortProbeResult(False, "unexpected response", False)
-    except Exception as exc:
-        return _summarize_probe_exception(exc)
+    return PortProbeResult(False, "CLI disabled in local compile-only edition", False)
 
 
 def ping_port(port: int) -> bool:
@@ -138,52 +121,13 @@ def _print_port_probe_failure(results: dict[int, PortProbeResult]) -> None:
 
 
 def resolve_port() -> int:
-    """Resolve the active Jugg port: check cache first, then scan 12320..12329."""
-    results: dict[int, PortProbeResult] = {}
-    cached = read_port_cache()
-    if cached:
-        port = int(cached)
-        result = _probe_port(port)
-        results[port] = result
-        if result.ok:
-            return port
-
-    scan_results = _scan_ports(range(12320, 12330))
-    results.update(scan_results)
-    for port, result in scan_results.items():
-        if result.ok:
-            write_port_cache(port)
-            return port
-
-    if any(result.retryable for result in results.values()):
-        time.sleep(0.2)
-        for port in range(12320, 12330):
-            result = _probe_port(port)
-            results[port] = result
-            if result.ok:
-                write_port_cache(port)
-                return port
-
-    _print_port_probe_failure(results)
-    sys.exit(1)
+    raise RuntimeError("CLI disabled in local compile-only edition")
 
 
 # ─── HTTP dispatch ───────────────────────────────────────────────────────────
 
 def http_post(port: int, body: str, timeout: int = 120) -> dict:
-    """Low-level HTTP call; returns parsed JSON response."""
-    req = urllib.request.Request(
-        f"http://localhost:{port}/jugg-mcp",
-        data=body.encode(),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode())
-    except Exception as e:
-        print(f"ERROR: HTTP request failed: {e}", file=sys.stderr)
-        sys.exit(1)
+    raise RuntimeError("CLI disabled in local compile-only edition")
 
 
 def raw_call(port: int, tool: str, params: dict) -> dict:

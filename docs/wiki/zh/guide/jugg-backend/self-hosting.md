@@ -9,6 +9,9 @@ tags:
 
 # Jugg 后台自建接入清单
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 自建后台的目标通常有两类：一类是让团队内部统一下发 Jugg 配置和插件版本，另一类是收集使用情况事件、提供热更新和远端机器申请。建议先完成最小接口，再逐步接入增强能力。
 
 ## 最小可用接口

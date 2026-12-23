@@ -2,7 +2,6 @@
 
 package com.sickworm.intellij.jugg.server
 
-import okhttp3.OkHttpClient
 
 /**
  * Supported public update channels for Jugg when self-hosted backend server is not available.
@@ -39,7 +38,7 @@ class PublicUpdateChecker(
     private val marketplaceUrl: String = DEFAULT_MARKETPLACE_URL,
     private val githubUrl: String = DEFAULT_GITHUB_URL,
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
-    client: OkHttpClient? = null,
+    client: Any? = null,
 ) {
     suspend fun check(currentVersion: String): PublicCheckResult = PublicCheckResult(
         updateInfo = null,

@@ -4,10 +4,8 @@ import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.File
-import javax.xml.XMLConstants
-import javax.xml.parsers.DocumentBuilderFactory
+import com.sickworm.intellij.jugg.compiler.manifest.LocalXml
 import javax.xml.transform.OutputKeys
-import javax.xml.transform.TransformerFactory
 import javax.xml.transform.dom.DOMSource
 import javax.xml.transform.stream.StreamResult
 
@@ -99,24 +97,10 @@ class InitScriptManifestXmlHelper(
         return null
     }
 
-    private fun readDocument(): Document {
-        val factory = DocumentBuilderFactory.newInstance()
-        factory.isNamespaceAware = true
-        setFeatureIfSupported(factory, XMLConstants.FEATURE_SECURE_PROCESSING, true)
-        setFeatureIfSupported(factory, "http://apache.org/xml/features/disallow-doctype-decl", true)
-        return factory.newDocumentBuilder().parse(manifestFile)
-    }
-
-    private fun setFeatureIfSupported(factory: DocumentBuilderFactory, name: String, enabled: Boolean) {
-        try {
-            factory.setFeature(name, enabled)
-        } catch (_: Throwable) {
-            println("Jugg: ignore unsupported xml feature $name")
-        }
-    }
+    private fun readDocument(): Document = LocalXml.parse(manifestFile, namespaceAware = true)
 
     private fun writeDocument(document: Document) {
-        val transformer = TransformerFactory.newInstance().newTransformer()
+        val transformer = LocalXml.newTransformer()
         transformer.setOutputProperty(OutputKeys.INDENT, "yes")
         transformer.setOutputProperty(OutputKeys.ENCODING, "utf-8")
         transformer.transform(DOMSource(document), StreamResult(manifestFile))

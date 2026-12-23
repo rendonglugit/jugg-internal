@@ -4,7 +4,6 @@ import com.sickworm.intellij.jugg.compiler.BuildTarget
 import com.sickworm.intellij.jugg.ide.JuggRunConfigurationOptions
 import com.sickworm.intellij.jugg.ide.bean.JuggGradleCompileOptions
 import com.sickworm.intellij.jugg.ide.bean.SyncMode
-import com.sickworm.intellij.jugg.ide.bean.parseRemoteSyncExcludePatterns
 import com.sickworm.intellij.jugg.project.JuggPathManager
 import com.sickworm.intellij.jugg.server.protocols.RunConfigurationTemplate
 
@@ -18,28 +17,24 @@ fun JuggRunConfigurationOptions.toCompileOptions(
         initGradleFilePath = pathManager.initGradleFilePath.path,
         options.compileCommand ?: "",
         options.outputApkName ?: "",
-        options.isRemoteCompile,
-        options.isSyncAllProjects,
-        options.remoteSshUser ?: "",
-        options.remoteSshPassword ?: "",
-        options.remoteSshIp ?: "",
-        options.remoteSshPort,
-        options.localToRemoteIftConfigName ?: "",
-        options.localToRemoteSyncPath ?: "",
-        options.remoteSyncPath ?: "",
-        options.remoteToLocalIftConfigName ?: "",
-        options.remoteToLocalSyncPath ?: "",
-        options.httpProxyIp ?: "",
-        options.httpProxyPort,
-        SyncMode.values().find { it.modeName == options.syncMode } ?: SyncMode.IFT,
-        options.environmentVariables ?: "",
+        false,
+        false,
+        "",
+        "",
+        "",
+        0,
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        0,
+        SyncMode.IFT,
+        "",
         buildTarget = if (options.enableAndroidTest) BuildTarget.ANDROID_TEST else BuildTarget.APP,
-        remoteSyncExcludePatterns = if (options.isRemoteSyncExcludePatternsCustomized) {
-            parseRemoteSyncExcludePatterns(options.remoteSyncExcludePatterns ?: "")
-        } else {
-            emptyList()
-        },
-        isRemoteSyncExcludePatternsCustomized = options.isRemoteSyncExcludePatternsCustomized,
+        remoteSyncExcludePatterns = emptyList(),
+        isRemoteSyncExcludePatternsCustomized = false,
         enableCustomApkInstallScript = options.enableCustomApkInstallScript,
         customApkInstallScript = options.customApkInstallScript ?: "",
         enableCustomApkSignScript = options.enableCustomApkSignScript,
@@ -53,44 +48,43 @@ fun JuggRunConfigurationOptions.toRunConfigurationTemplate(): RunConfigurationTe
         templateName = "Default",
         compileCommand = options.compileCommand,
         outputApkName = options.outputApkName,
-        isRemoteCompile = options.isRemoteCompile,
-        isSyncAllProjects = options.isSyncAllProjects,
-        remoteSshUser = options.remoteSshUser,
-        remoteSshIp = options.remoteSshIp,
-        remoteSshPassword = options.remoteSshPassword,
-        remoteSshPort = options.remoteSshPort,
-        localToRemoteIftConfigName = options.localToRemoteIftConfigName,
-        localToRemoteSyncPath = options.localToRemoteSyncPath,
-        remoteSyncPath = options.remoteSyncPath,
-        remoteToLocalIftConfigName = options.remoteToLocalIftConfigName,
-        remoteToLocalSyncPath = options.remoteToLocalSyncPath,
-        httpProxyIp = options.httpProxyIp,
-        httpProxyPort = options.httpProxyPort,
-        syncMode = options.syncMode,
-        environmentVariables = options.environmentVariables,
-        remoteSyncExcludePatterns = options.remoteSyncExcludePatterns
-            .takeIf { options.isRemoteSyncExcludePatternsCustomized },
-        isRemoteSyncExcludePatternsCustomized = options.isRemoteSyncExcludePatternsCustomized,
+        isRemoteCompile = false,
+        isSyncAllProjects = false,
+        remoteSshUser = null,
+        remoteSshIp = null,
+        remoteSshPassword = null,
+        remoteSshPort = 0,
+        localToRemoteIftConfigName = null,
+        localToRemoteSyncPath = null,
+        remoteSyncPath = null,
+        remoteToLocalIftConfigName = null,
+        remoteToLocalSyncPath = null,
+        httpProxyIp = null,
+        httpProxyPort = 0,
+        syncMode = SyncMode.IFT.modeName,
+        environmentVariables = null,
+        remoteSyncExcludePatterns = null,
+        isRemoteSyncExcludePatternsCustomized = false,
     )
 }
 
 
 fun JuggRunConfigurationOptions.setDefaultRemoteOption(template: RunConfigurationTemplate) {
-    isRemoteCompile = template.isRemoteCompile
-    remoteSshUser = template.remoteSshUser
-    remoteSshPassword = template.remoteSshPassword
-    remoteSshIp = template.remoteSshIp
-    remoteSshPort = template.remoteSshPort
-    localToRemoteIftConfigName = template.localToRemoteIftConfigName
-    localToRemoteSyncPath = template.localToRemoteSyncPath
-    remoteSyncPath = template.remoteSyncPath
-    remoteToLocalIftConfigName = template.remoteToLocalIftConfigName
-    remoteToLocalSyncPath = template.remoteToLocalSyncPath
-    httpProxyIp = template.httpProxyIp
-    httpProxyPort = template.httpProxyPort
-    isSyncAllProjects = template.isSyncAllProjects
-    syncMode = template.syncMode
-    environmentVariables = template.environmentVariables
-    remoteSyncExcludePatterns = template.remoteSyncExcludePatterns
-    isRemoteSyncExcludePatternsCustomized = template.isRemoteSyncExcludePatternsCustomized
+    isRemoteCompile = false
+    remoteSshUser = null
+    remoteSshPassword = null
+    remoteSshIp = null
+    remoteSshPort = 0
+    localToRemoteIftConfigName = null
+    localToRemoteSyncPath = null
+    remoteSyncPath = null
+    remoteToLocalIftConfigName = null
+    remoteToLocalSyncPath = null
+    httpProxyIp = null
+    httpProxyPort = 0
+    isSyncAllProjects = false
+    syncMode = SyncMode.IFT.modeName
+    environmentVariables = null
+    remoteSyncExcludePatterns = null
+    isRemoteSyncExcludePatternsCustomized = false
 }

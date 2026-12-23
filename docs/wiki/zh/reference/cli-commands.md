@@ -9,6 +9,9 @@ tags:
 
 # CLI 命令
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 本页是 `jugg` CLI 的命令和参数速查。它不说明 CLI 适合哪些场景；能力范围和使用建议见 [Jugg CLI](../capabilities/tools/cli.md)，按步骤使用见 [CLI 使用指南](../guide/cli.md)。
 
 ## 命令格式

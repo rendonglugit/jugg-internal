@@ -27,13 +27,7 @@ Before installing, ensure your development environment meets the following requi
 
 ## 2. Download the plugin package
 
-Download the plugin package (`.zip` format) from GitHub Releases:
-
-- **[Latest stable release](https://github.com/tencentmusic/jugg/releases/latest)**: Recommended for everyday team development.
-- **[Latest Canary build](https://github.com/tencentmusic/jugg/releases/download/canary-nightly/jugg-canary-nightly.zip)**: Built when a maintainer manually runs the workflow, with features from the branch selected for the most recent release.
-
-> [!NOTE]
-> If your organization uses an internal distribution portal, follow your team's versioning and staged rollout policy.
+Download a verified local-only ZIP from [Jugg Internal Releases](https://github.com/rendonglugit/jugg-internal/releases), or use the internal build guide. Older prereleases do not contain this hardening.
 
 ## 3. Install from disk in Android Studio
 

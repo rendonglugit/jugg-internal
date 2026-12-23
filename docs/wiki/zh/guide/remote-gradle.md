@@ -10,6 +10,9 @@ tags:
 
 # 远端 Gradle
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 远端 Gradle 用于把耗时的 Gradle 构建放到云开发机或远端构建机执行，本地 Android Studio 仍负责 IDE 交互、Jugg 状态管理和设备部署。它适合本地机器性能不足、工程很大或团队已有可复用构建机的场景。
 
 ## 使用前提

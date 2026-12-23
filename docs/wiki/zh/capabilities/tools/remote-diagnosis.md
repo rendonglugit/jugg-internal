@@ -10,6 +10,9 @@ tags:
 
 # 远端诊断
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 远端诊断用于在本地日志和 Jugg CLI 结果不足以定位问题时，向用户申请 SSH 排障信息。它不是默认调试入口，只有在需要访问远端构建环境或设备相关上下文时才使用。
 
 ## 适用场景

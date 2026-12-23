@@ -10,6 +10,9 @@ tags:
 
 # CLI
 
+> **Jugg Internal 纯本地版：** 本分支已禁用此能力。下文仅作上游历史参考，不要在内部版安装或启用。见[内部 Releases](https://github.com/rendonglugit/jugg-internal/releases)。
+
+
 Jugg CLI 提供了在终端（Terminal）、CI 脚本或 AI Coding Agent 中直接调用 Jugg 增量构建与热更能力的命令行接口。它通过 Android Studio 中运行的 Jugg 守护服务完成通信，让你无需切换到 IDE 界面即可秒级触发增量编译与设备部署。
 
 ## 1. 安装 Jugg CLI 与 Agent Skills

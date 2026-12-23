@@ -1,6 +1,5 @@
 package com.sickworm.intellij.jugg
 
-import com.intellij.ide.actions.RevealFileAction
 import com.intellij.execution.Executor
 import com.intellij.execution.ExecutionResult
 import com.intellij.execution.configurations.RunProfile
@@ -16,7 +15,6 @@ import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.progress.DumbProgressIndicator
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.ToolWindowManager
@@ -28,27 +26,16 @@ import com.sickworm.intellij.jugg.deploy.run.*
 import com.sickworm.intellij.jugg.ide.*
 import com.sickworm.intellij.jugg.ide.bean.JuggGradleCompileOptions
 import com.sickworm.intellij.jugg.ide.bean.JuggSettings
-import com.sickworm.intellij.jugg.ai.skills.JuggCliAutoUpdater
 import com.sickworm.intellij.jugg.ide.logic.*
-import com.sickworm.intellij.jugg.ide.ui.CheckUpdateHandler
-import com.sickworm.intellij.jugg.ide.ui.CheckUpdatesProgressDialog
 import com.sickworm.intellij.jugg.ide.ui.CommonConfirmDialog
-import com.sickworm.intellij.jugg.ide.ui.InstallJuggSkillsDialog
 import com.sickworm.intellij.jugg.ide.ui.JuggControlPanelController
 import com.sickworm.intellij.jugg.ide.controlpanel.JuggEvent
-import com.sickworm.intellij.jugg.ide.ui.ReportIssueDialog
-import com.sickworm.intellij.jugg.ide.ui.ReportIssueProgressDialog
-import com.sickworm.intellij.jugg.ide.ui.ReportIssueResultDialog
-import com.sickworm.intellij.jugg.ide.ui.RemoteCommandDialog
 import com.sickworm.intellij.jugg.loader.JuggInitializer
 import com.sickworm.intellij.jugg.logger.JuggLogger
 import com.sickworm.intellij.jugg.logger.TimeLogger
 import com.sickworm.intellij.jugg.logger.getInstance
 import com.sickworm.intellij.jugg.ai.mcp.*
 import com.sickworm.intellij.jugg.diagnostics.AskAiInvestigation
-import com.sickworm.intellij.jugg.diagnostics.IssueReportBundleBuilder
-import com.sickworm.intellij.jugg.diagnostics.IssueReportBundle
-import com.sickworm.intellij.jugg.git.GitManager
 import com.sickworm.intellij.jugg.gradle.compile.isChild
 import com.sickworm.intellij.jugg.platform.PlatformApi
 import com.sickworm.intellij.jugg.project.*
@@ -126,10 +113,6 @@ class JuggManager @TestOnly constructor(
     private val forceGradleCompileHelper: ForceGradleCompileHelper = IdeaForceGradleCompileHelper(project, juggConfigurationRunner,
         deployFileManager, taskRunnerManager,
         compileContextManager, logger, controlPanelController)
-    private val mcpInvoker: McpToolInvoker = McpToolInvoker(pathManager.projectDir.absolutePath,
-        IdeaMcpRuntime(logger.getInstance("McpRuntime"), project, deployTargetManager, deployStateManager, forceGradleCompileHelper, juggConfigurationRunner, deployFileManager, juggCompilerHelper, gitFileChangesDetector),
-        eventModel = controlPanelController.model,
-    )
     private val copyGeneratedSourceHelper = CopyGeneratedSourceHelper(taskRunnerManager, logger)
     private val fileChangeLock = Any()
     private val runConfigurationLock = Any()
@@ -158,39 +141,8 @@ class JuggManager @TestOnly constructor(
             // init deployment service async
             JuggDeploymentService.preInit(logger)
 
-            logger.debug("Checking updates...")
-            juggServer.checkUpdate {
-                val checkUpdateHandler = CheckUpdateHandler(
-                    project, juggServer.version, customConfigManager,
-                    JuggLogger.getInstance(project, "CheckUpdateHandler"),
-                    controlPanelController::refreshSettings,
-                )
-                checkUpdateHandler.handle(it)
-                loadCustomConfig()
-                juggHotUpdateDownloader.init(project)
-            }
+            // Local-only edition: no background update, CLI, diagnostic or AI tasks.
 
-            taskRunnerManager.runBackgroundSafe("Auto update Jugg CLI", delayMs = 10_000) {
-                JuggCliAutoUpdater.checkAndUpdate(logger.getInstance("JuggCliAutoUpdater"))
-            }
-            taskRunnerManager.runBackgroundSafe("Cleanup mcp fetch cache", delayMs = 120_000) {
-                ExpiredArtifactCleaner.cleanupExpiredFiles(
-                    pathManager.mcpFetchDir,
-                    logger.getInstance("McpArtifactCleaner"),
-                    retentionDays = 30,
-                )
-            }
-            taskRunnerManager.runBackgroundSafe("Cleanup diagnostics cache", delayMs = 120_000) {
-                ExpiredArtifactCleaner.cleanupExpiredFiles(
-                    pathManager.diagnosticsDir,
-                    logger.getInstance("DiagnosticsCleaner"),
-                    retentionDays = 7,
-                )
-            }
-            taskRunnerManager.runBackgroundSafe("Cleanup investigation snapshots", delayMs = 120_000) {
-                ExpiredArtifactCleaner.cleanupExpiredFiles(pathManager.investigationDir,
-                    logger.getInstance("InvestigationCleaner"), retentionDays = 30)
-            }
         })
     }
 
@@ -684,43 +636,8 @@ class JuggManager @TestOnly constructor(
         forceGradleCompileHelper.executeGradleCompile()
     }
 
-    /** Runs a non-interactive command with the currently selected remote Jugg configuration. */
     fun runRemoteCommand() {
-        val selectedSettings = RunManager.getInstance(project).selectedConfiguration
-        val configuration = selectedSettings?.configuration as? JuggRunConfiguration
-            ?: return showRemoteCommandWarning("Select a Jugg run configuration first.")
-        val state = configuration.state
-            ?: return showRemoteCommandWarning("The selected Jugg configuration is unavailable.")
-        if (!state.isRemoteCompile) {
-            return showRemoteCommandWarning("The selected Jugg configuration does not use remote compilation.")
-        }
-        if (state.remoteSshUser.isNullOrBlank() || state.remoteSshIp.isNullOrBlank() || state.remoteSshPort <= 0) {
-            return showRemoteCommandWarning("Complete the SSH user, host, and port in the selected Jugg configuration.")
-        }
-        val (options, workingDirectory) = try {
-            state.toCompileOptions(pathManager).let { it to it.remoteProjectPath }
-        } catch (e: Exception) {
-            logger.warn("Failed to prepare remote command configuration", e)
-            return showRemoteCommandWarning(e.message ?: "Failed to resolve the remote project directory.")
-        }
-        val target = "${options.remoteSshUser}@${options.remoteSshIp}:${options.remoteSshPort}"
-        val targetKey = "$target|$workingDirectory"
-        val dialog = RemoteCommandDialog(
-            project,
-            selectedSettings.name,
-            target,
-            workingDirectory,
-            JuggSettings.getRemoteCommandHistory(targetKey),
-        )
-        if (!dialog.showAndGet()) return
-        controlPanelController.recordUserAction("Exec remote CMD")
-        val command = dialog.command()
-        RemoteCommandRunner(project, logger).run(selectedSettings.name, options, command)
-        JuggSettings.recordRemoteCommand(targetKey, command)
-    }
-
-    private fun showRemoteCommandWarning(message: String) {
-        Messages.showWarningDialog(project, message, "Run Remote Command")
+        showDisabledFeature("Remote commands")
     }
 
     override fun restartApp() {
@@ -768,8 +685,7 @@ class JuggManager @TestOnly constructor(
     }
 
     override fun installSkills() {
-        controlPanelController.recordUserAction("Install CLI & Skill")
-        InstallJuggSkillsDialog.installJuggMcpAndSkills(project, pathManager.projectDir, taskRunnerManager, logger)
+        showDisabledFeature("CLI and agent skills")
     }
 
     override fun checkUpdates() {
@@ -872,106 +788,27 @@ class JuggManager @TestOnly constructor(
     }
 
     override fun reportIssue() {
-        controlPanelController.recordUserAction("Report Issue")
-        val destination = juggServer.issueReportDestination
-        val progressDialog = ReportIssueProgressDialog("Preparing diagnostics...")
-        taskRunnerManager.runBackgroundSafe("Prepare issue report") {
-            try {
-                val logcatErrorLog = deployTargetManager.dumpErrorLogs()
-                val compileSettings = JuggSettings.defaultCompileSettings
-                val gitUserName = GitManager.createGitManagerAndTrySearchParent(pathManager.projectDir).userName
-                val knownSecrets = setOfNotNull(
-                    compileSettings.remoteSshPassword,
-                    compileSettings.remoteSshUser,
-                    compileSettings.remoteSshIp,
-                    gitUserName,
-                    System.getProperty("user.name"),
-                )
-                val builder = IssueReportBundleBuilder(
-                    pathManager.diagnosticsDir,
-                    pathManager.projectDir,
-                    File(System.getProperty("user.home")),
-                    logger.getInstance("IssueReportBundleBuilder"),
-                    destination,
-                )
-                val logFiles = pathManager.logDir.listFiles().orEmpty()
-                    .filter { it.isFile && !it.name.startsWith("compile_latest") && !it.name.endsWith(".lck") }
-                    .sortedByDescending { it.lastModified() }
-                    .take(10)
-                val candidates = builder.prepare(
-                    environment = mapOf(
-                        "pluginVersion" to juggServer.version,
-                        "ideVersion" to PlatformApi.getIdeVersion(),
-                        "os" to System.getProperty("os.name"),
-                        "jvm" to System.getProperty("java.version"),
-                    ),
-                    projectSummary = mapOf(
-                        "moduleCount" to compileContextManager.compileContext.modules.size,
-                    ),
-                    projectInfoDir = pathManager.projectInfosDir,
-                    logFiles = logFiles,
-                    logFileLimit = 10,
-                    logcat = logcatErrorLog,
-                    hookDebugLog = File(JuggGlobalPathManager.rootDir, "skills/hooks/jugg-hook-debug.log"),
-                    knownSecrets = knownSecrets,
-                )
-                SwingUtilities.invokeLater {
-                    progressDialog.close(DialogWrapper.OK_EXIT_CODE)
-                    if (destination.backendServerUrl == null) {
-                        showReportIssueDialog(builder, candidates, destination.uploadUrl)
-                    } else {
-                        taskRunnerManager.runBackgroundSafe("Create issue report") {
-                            val selectedPaths = candidates.filter {
-                                it.isSelectedByDefault || it.path.startsWith("diagnostics/logs/")
-                            }.map { it.path }.toSet()
-                            uploadIssueReport(builder.build(selectedPaths))
-                        }
-                    }
-                }
-            } catch (e: Throwable) {
-                SwingUtilities.invokeLater {
-                    progressDialog.close(DialogWrapper.CANCEL_EXIT_CODE)
-                }
-                throw e
-            }
-        }
-        progressDialog.show()
+        showDisabledFeature("Diagnostic report collection and export")
     }
 
-    fun askAi() = askAiInvestigation.askAi(juggConfigurationRunner)
-
-    private fun showReportIssueDialog(
-        builder: IssueReportBundleBuilder,
-        candidates: List<com.sickworm.intellij.jugg.diagnostics.IssueReportCandidate>,
-        uploadUrl: String,
-    ) {
-        val dialog = ReportIssueDialog(candidates, uploadUrl)
-        if (!dialog.showAndGet()) {
-            return
-        }
-        taskRunnerManager.runBackgroundSafe("Create issue report") {
-            val bundle = builder.build(dialog.selectedPaths)
-            if (dialog.isSaveLocally) {
-                SwingUtilities.invokeLater {
-                    RevealFileAction.openFile(bundle.file)
-                    ReportIssueResultDialog(null).show()
-                }
-            } else {
-                uploadIssueReport(bundle)
-            }
-        }
+    fun askAi() {
+        showDisabledFeature("ASK AI")
     }
 
-    private fun uploadIssueReport(bundle: IssueReportBundle) {
-        SwingUtilities.invokeLater {
-            RevealFileAction.openFile(bundle.file)
-            ReportIssueResultDialog(null).show()
-        }
+    private fun showDisabledFeature(feature: String) {
+        PlatformApi.showDialog(
+            title = "Jugg Internal",
+            content = "$feature is disabled in the local compilation edition.",
+            isShowCancelButton = false,
+        )
     }
 
-    override fun invokeMcp(request: McpJsonRpcRequest): McpJsonRpcResponse {
-        return mcpInvoker.invokeMcp(request)
-    }
+    override fun invokeMcp(request: McpJsonRpcRequest): McpJsonRpcResponse =
+        McpJsonRpcResponse(
+            id = request.id,
+            error = McpJsonRpcError(McpJsonRpc.ErrorCode.MethodNotFound,
+                "MCP is disabled in the local compilation edition."),
+        )
 
     private fun reInitOnCompileContextUpdate() {
         deployFileManager.updateModuleInfos(compileContextManager.compileContext.modules, compileContextManager.compileContext.mappingFile)
