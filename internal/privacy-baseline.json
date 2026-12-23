@@ -609,7 +609,7 @@
     "main/src/main/java/com/sickworm/intellij/jugg/compiler/manifest/ManifestDiffer.kt": "ac497451d650fdeb4418ab3e88df85e44d8a0e381c67a3edab53488e72178a81",
     "main/src/main/java/com/sickworm/intellij/jugg/compiler/manifest/XmlAndroidManifestInfo.kt": "e5ce19bceee6aa78be03289e475a8d0b7dddb1d82e3a48701a28d6a939519722",
     "main/src/main/java/com/sickworm/intellij/jugg/compiler/manifest/XmlNodeExt.kt": "bff6d7103ea6fd68728c7e84cdbddbd9fa6521abda664ad7379e646f61abe8fb",
-    "main/src/main/java/com/sickworm/intellij/jugg/compiler/manifest/XmlParser.kt": "60f04504e23bf1c86a7b04ac6c06b985081526a75dce64bd5576e68876e4e358",
+    "main/src/main/java/com/sickworm/intellij/jugg/compiler/manifest/XmlParser.kt": "8a9af95ab8fffc423051d53cc240e631f83ec30ffa9f1365a4cd8dc01c15edef",
     "main/src/main/java/com/sickworm/intellij/jugg/compiler/obfuscation/ClassMinifyCompiler.kt": "918be5dbc29b1ba0c9175b4f9cc8a945e4cf198063e243f28c354d09eee05fad",
     "main/src/main/java/com/sickworm/intellij/jugg/compiler/obfuscation/ClassObfuscator.kt": "e64fed37e5a6181bc7b3e3285353332b4c6f0b04deee04821d0a46804ff4cd48",
     "main/src/main/java/com/sickworm/intellij/jugg/compiler/obfuscation/DexMinifyCompiler.kt": "82c13a0e75250f48185951b7e8f092256e7dbd74ada0b1904464a814a136d27e",

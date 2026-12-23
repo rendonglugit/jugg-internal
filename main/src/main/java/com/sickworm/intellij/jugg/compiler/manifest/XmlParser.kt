@@ -71,11 +71,21 @@ class XmlNode(
  * Never make parser security optional when a provider rejects a required feature.
  */
 object LocalXml {
+    // Older xml-apis on the compiler classpath lack the Java 9 factory methods
+    // and JAXP 1.5 constants. Invoke the JDK default factory at runtime so the
+    // build works with those API jars without permitting third-party providers.
+    private const val ACCESS_EXTERNAL_DTD = "http://javax.xml.XMLConstants/property/accessExternalDTD"
+    private const val ACCESS_EXTERNAL_SCHEMA = "http://javax.xml.XMLConstants/property/accessExternalSchema"
+    private const val ACCESS_EXTERNAL_STYLESHEET = "http://javax.xml.XMLConstants/property/accessExternalStylesheet"
+
+    private fun <T> defaultFactory(type: Class<T>): T =
+        type.cast(type.getMethod("newDefaultInstance").invoke(null))
+
     fun parse(file: File, namespaceAware: Boolean = false): Document =
         file.inputStream().use { parse(InputSource(it), namespaceAware) }
 
     fun parse(source: InputSource, namespaceAware: Boolean = false): Document {
-        val factory = DocumentBuilderFactory.newDefaultInstance().apply {
+        val factory = defaultFactory(DocumentBuilderFactory::class.java).apply {
             isNamespaceAware = namespaceAware
             isValidating = false
             isXIncludeAware = false
@@ -85,8 +95,8 @@ object LocalXml {
             setFeature("http://xml.org/sax/features/external-general-entities", false)
             setFeature("http://xml.org/sax/features/external-parameter-entities", false)
             setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
-            setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
-            setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
+            setAttribute(ACCESS_EXTERNAL_DTD, "")
+            setAttribute(ACCESS_EXTERNAL_SCHEMA, "")
         }
         val builder = factory.newDocumentBuilder().apply {
             setEntityResolver { _, _ -> throw SAXException("External XML resources are disabled") }
@@ -138,9 +148,9 @@ object LocalXml {
     }
 
     fun newTransformer(): Transformer =
-        TransformerFactory.newDefaultInstance().apply {
+        defaultFactory(TransformerFactory::class.java).apply {
             setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-            setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
-            setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "")
+            setAttribute(ACCESS_EXTERNAL_DTD, "")
+            setAttribute(ACCESS_EXTERNAL_STYLESHEET, "")
         }.newTransformer()
 }
