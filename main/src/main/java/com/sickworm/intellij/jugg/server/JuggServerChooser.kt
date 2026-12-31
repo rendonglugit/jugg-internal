@@ -14,5 +14,6 @@ class JuggServerChooser(logger: Logger) {
     fun updateServer(serverRules: List<ServerRule>?) = Unit
     fun updateServerIfExpired(isForce: Boolean = false) = Unit
     fun updateServerWithForbidCurrentUrl(forbidUrl: String?): Boolean = false
-    fun setCustomServer() = Unit
+    val customServerUrl: String get() = ""
+    fun setCustomServer(newServerUrl: String? = null) = Unit
 }

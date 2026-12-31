@@ -8,6 +8,13 @@ import kotlin.test.assertTrue
 class ReadProjectInfoScriptContentTest {
 
     @Test
+    fun generatedScript_shouldDeclareReferencedKspSnapshotModel() {
+        val script = requireNotNull(javaClass.getResource("/gradle/readProjectInfo.gradle.kts")).readText()
+        assertTrue(Regex("""(?:data\s+)?class\s+KspInfo\b""").containsMatchIn(script),
+            "KSP snapshot references need their model declaration in the standalone init script")
+    }
+
+    @Test
     fun generatedScript_shouldRemoveTrailingCommasForPreKotlin14Grammar() {
         val scriptText = javaClass.getResource("/gradle/readProjectInfo.gradle.kts")?.readText()
         assertNotNull(scriptText)
@@ -39,6 +46,15 @@ class ReadProjectInfoScriptContentTest {
         // Kotlin 1.5 case conversion is not available in the Kotlin DSL of older Gradle versions.
         assertFalse(scriptText.contains(".lowercase("))
         assertFalse(scriptText.contains(".uppercase("))
+        // Kotlin 1.4+ selector APIs are not available in Gradle 5/6 Kotlin DSL (use maxByOrNullForKt14).
+        assertFalse(
+            Regex("""\.maxByOrNull\s*[({]""").containsMatchIn(scriptText),
+            "maxByOrNull requires Kotlin 1.4+, not supported in Gradle 5/6 Kotlin DSL; use maxByOrNullForKt14",
+        )
+        assertFalse(
+            Regex("""\.minByOrNull\s*[({]""").containsMatchIn(scriptText),
+            "minByOrNull requires Kotlin 1.4+, not supported in Gradle 5/6 Kotlin DSL",
+        )
         // Classes that use Reflector() in their instance methods must keep their companion object.
         // On Kotlin 1.5 (Gradle 7), removing the companion changes bytecode generation for the class,
         // causing the Kotlin backend to fail resolving outer instance references when constructing
@@ -72,6 +88,10 @@ class ReadProjectInfoScriptContentTest {
             "moduleBuildPathInfo factory should stay on one line",
         )
         assertFalse(scriptText.contains("gradle.buildFinished("))
+        assertFalse(
+            Regex("""\bFiles\.(readString|writeString)\s*\(""").containsMatchIn(scriptText),
+            "Files.readString and Files.writeString require Java 11",
+        )
         assertFalse(scriptText.contains("stackTraceToString("))
         assertFalse(scriptText.contains("firstChar.toInt()"))
         assertFalse(Regex("""\.code\b""").containsMatchIn(scriptText), "Char.code is Kotlin 1.5+ API, not supported in Gradle 7")
@@ -137,7 +157,7 @@ class ReadProjectInfoScriptContentTest {
         assertTrue(managerText.contains("const val PARAM_DIFF_MODE = \"jugg.diffMode\""))
         assertTrue(managerText.contains("const val PARAM_INC_DEPLOY_TIMES = \"jugg.incDeployTimes\""))
 
-        val modelText = readSource("src/main/java/com/sickworm/intellij/jugg/project/data/JuggProjectInfo.kt")
+        val modelText = readSource("src/main/java/com/sickworm/intellij/jugg/project/info/JuggProjectInfo.kt")
         assertTrue(modelText.contains("companion object"))
         assertTrue(modelText.contains("const val DEFAULT_BUILD_VARIANT = \"debug\""))
         assertTrue(modelText.contains("val virtualModule = ModuleInfo("))
@@ -152,7 +172,7 @@ class ReadProjectInfoScriptContentTest {
         val manifestInfoText = readSource("src/main/java/com/sickworm/intellij/jugg/compiler/manifest/XmlAndroidManifestInfo.kt")
         assertFalse(manifestInfoText.contains("private set"))
 
-        val pathManagerText = readSource("src/main/java/com/sickworm/intellij/jugg/project/JuggPathManager.kt")
+        val pathManagerText = readSource("src/main/java/com/sickworm/intellij/jugg/project/runtime/JuggPathManager.kt")
         assertTrue(pathManagerText.contains("companion object"))
         assertTrue(pathManagerText.contains("const val RSYNC_PUSH_CONFIG_DIR_ARGUMENTS"))
         assertTrue(pathManagerText.contains("const val RSYNC_FETCH_DIFF_DIR_ARGUMENTS"))
@@ -255,7 +275,7 @@ class ReadProjectInfoScriptContentTest {
     fun generatedScript_shouldInlineCurrentProjectInfoVersion() {
         val scriptText = javaClass.getResource("/gradle/readProjectInfo.gradle.kts")?.readText()
         assertNotNull(scriptText)
-        val sourceText = readSource("src/main/java/com/sickworm/intellij/jugg/project/data/JuggProjectInfoSerialize.kt")
+        val sourceText = readSource("src/main/java/com/sickworm/intellij/jugg/project/info/JuggProjectInfoSerialize.kt")
 
         val sourceVersion = requireNotNull("""VERSION = (\d+)""".toRegex().find(sourceText)?.groupValues?.get(1))
         assertTrue(scriptText.contains("val VERSION = $sourceVersion"))

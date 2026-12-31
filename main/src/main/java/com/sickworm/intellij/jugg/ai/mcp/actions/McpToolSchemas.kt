@@ -2,7 +2,9 @@ package com.sickworm.intellij.jugg.ai.mcp.actions
 
 import com.sickworm.intellij.jugg.ai.mcp.McpJsonSchemaObject
 import com.sickworm.intellij.jugg.ai.mcp.McpJsonSchemaProperty
+import com.sickworm.intellij.jugg.ai.mcp.McpToolResult
 import com.sickworm.intellij.jugg.ai.mcp.McpToolStatus
+import com.sickworm.intellij.jugg.compiler.ui.TargetDeviceInfo
 
 /**
  * McpToolSchemas centralizes reusable JSON-schema fragments for MCP tool definitions.
@@ -18,6 +20,28 @@ object McpToolSchemas {
         type = "boolean",
         default = false,
         description = "When true, wait until the app is ready after the tool succeeds. Default: false.",
+    )
+
+    val serialProperty = McpJsonSchemaProperty(
+        type = "string",
+        description = "Optional adb device serial. When set, it overrides IDEA selected devices and " +
+            "standalone ANDROID_SERIAL for this request only.",
+        pattern = ".*\\S.*",
+    )
+
+    val targetDevicesProperty = McpJsonSchemaProperty(
+        type = "array",
+        description = "Resolved target devices used by this operation.",
+        items = McpJsonSchemaProperty(
+            type = "object",
+            properties = mapOf(
+                "serial" to McpJsonSchemaProperty(type = "string"),
+                "name" to McpJsonSchemaProperty(type = "string"),
+                "api" to McpJsonSchemaProperty(type = "number"),
+            ),
+            required = listOf("serial", "name", "api"),
+            additionalProperties = false,
+        ),
     )
 
     val baseOutputSchema = McpJsonSchemaObject(
@@ -49,6 +73,11 @@ object McpToolSchemas {
             type = "string",
             enum = listOf("tap", "long-press", "swipe"),
             description = "Touch action type. Default: tap.",
+        ),
+        "unit" to McpJsonSchemaProperty(
+            type = "string",
+            enum = listOf("dp", "px"),
+            description = "Required for absolute coordinates. Applies to both swipe endpoints. Use layout-dump units.bounds.",
         ),
         "x" to McpJsonSchemaProperty(
             type = "number",
@@ -128,4 +157,24 @@ object McpToolSchemas {
             description = "Alias for className. Class name filter for element mode (AND with other selectors).",
         ),
     )
+}
+
+internal fun Map<String, Any?>.deviceSerial(): String? {
+    return (this["serial"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+internal fun List<TargetDeviceInfo>.toPublicTargetDevices(): List<Map<String, Any>> {
+    return map { it.toPublicMap() }
+}
+
+internal fun McpToolResult.withTargetDevices(devices: List<TargetDeviceInfo>): McpToolResult {
+    if (devices.isEmpty()) return this
+    val merged = LinkedHashMap<String, Any?>()
+    (data as? Map<*, *>)?.forEach { (key, value) ->
+        if (key is String) {
+            merged[key] = value
+        }
+    }
+    merged["targetDevices"] = devices.toPublicTargetDevices()
+    return copy(data = merged)
 }

@@ -1,8 +1,6 @@
 package com.sickworm.intellij.jugg.ai.mcp.actions
 
 import com.sickworm.intellij.jugg.deploy.IDeviceAdb
-import com.sickworm.intellij.jugg.ai.mcp.DeviceSelectionResolver
-import com.sickworm.intellij.jugg.ai.mcp.DeviceSelectionResult
 import com.sickworm.intellij.jugg.ai.mcp.IMcpRuntime
 import com.sickworm.intellij.jugg.ai.mcp.McpErrorCode
 import com.sickworm.intellij.jugg.ai.mcp.McpJsonSchemaObject
@@ -12,7 +10,6 @@ import com.sickworm.intellij.jugg.ai.mcp.McpToolStatus
 import com.sickworm.intellij.jugg.ai.mcp.viewhierarchy.FindAndTapResult
 import com.sickworm.intellij.jugg.ai.mcp.viewhierarchy.MatchedElementData
 import com.sickworm.intellij.jugg.ai.mcp.viewhierarchy.ViewHierarchyClient
-import com.sickworm.intellij.jugg.platform.PlatformApi
 import com.sickworm.intellij.jugg.logger.getInstance
 import kotlin.math.roundToInt
 
@@ -24,11 +21,14 @@ class TapMcpToolAction : McpToolAction {
 
     override val definition: McpToolDefinition = McpToolDefinition(
         name = toolName,
-        description = "Tap, long press, or swipe on target device. Modes: coordinate (x/y), percent (xPercent/yPercent), " +
+        description = "Tap, long press, or swipe on target device. Modes: coordinate (x/y with unit dp or px), percent (xPercent/yPercent), " +
             "or element selectors (text/id/desc, optional class). id=resourceId alias, desc=contentDesc alias, class=className alias. " +
             "Mode priority: coordinate > percent > element.",
         inputSchema = McpJsonSchemaObject(
-            properties = mapOf("projectDir" to McpToolSchemas.projectDirProperty) + McpToolSchemas.tapActionProperties,
+            properties = mapOf(
+                "projectDir" to McpToolSchemas.projectDirProperty,
+                "serial" to McpToolSchemas.serialProperty,
+            ) + McpToolSchemas.tapActionProperties,
             required = listOf("projectDir"),
             additionalProperties = false,
         ),
@@ -42,24 +42,43 @@ class TapMcpToolAction : McpToolAction {
         if (validationError != null) {
             return validationError
         }
-        val selected = resolveOnlineDevice(runtime)
-            ?: run {
-                logger.warn("tap failed: no online device")
-                return noDeviceResult("tap")
+        val targetDeviceSerial = arguments.deviceSerial()
+        val selected = when (val result = resolveMcpSingleDevice(runtime, toolName, targetDeviceSerial)) {
+            is McpSingleDeviceResult.Selected -> result
+            is McpSingleDeviceResult.Failure -> {
+                logger.warn("tap failed: device selection failed")
+                return result.result
             }
-        val preWaitResult = McpAppReadyGuard.waitBeforeRuntimeObserve(runtime, toolName)
+        }
+        val targetDevices = selected.targetDevices()
+        val preWaitResult = McpAppReadyGuard.waitBeforeRuntimeObserve(runtime, toolName, targetDeviceSerial)
         if (!preWaitResult.isReady) {
             logger.warn("tap failed: app not ready after pre-check timeout")
-            return preWaitResult.errorResult ?: McpToolResult.internalErrorResult("tap", "app is not ready")
+            return (preWaitResult.errorResult ?: McpToolResult.internalErrorResult("tap", "app is not ready"))
+                .withTargetDevices(targetDevices)
         }
         val adb = selected.adb
+        val gestureArguments = if (arguments["unit"] == "dp") {
+            val density = getScreenDensity(adb)
+                ?: return McpToolResult.internalErrorResult(toolName, "Unable to determine device density for dp coordinates")
+                    .withTargetDevices(targetDevices)
+            arguments.mapValues { (key, value) ->
+                if (key in ABSOLUTE_COORDINATE_KEYS && value is Number) {
+                    (value.toDouble() * density).roundToInt()
+                } else {
+                    value
+                }
+            }
+        } else {
+            arguments
+        }
         val packageName = resolvePackageName(runtime)
         val topActivityStabilityResult = waitTopActivityOnResumeStable(adb)
         val actionResult = McpAppReadyGuard.executeWithRuntimeObserveRetry {
             when (action) {
-                "tap" -> executeTap(arguments, adb, packageName, logger)
-                "long-press" -> executeLongPress(arguments, adb, packageName, logger)
-                "swipe" -> executeSwipe(arguments, adb, logger)
+                "tap" -> executeTap(gestureArguments, adb, packageName, logger)
+                "long-press" -> executeLongPress(gestureArguments, adb, packageName, logger)
+                "swipe" -> executeSwipe(gestureArguments, adb, logger)
                 else -> McpToolResult(
                     status = McpToolStatus.ERROR,
                     message = "tap failed. Reason: Unsupported action: $action. Use tap, long-press, or swipe.",
@@ -69,10 +88,12 @@ class TapMcpToolAction : McpToolAction {
                 )
             }
         }
-        if (!topActivityStabilityResult.isStable) {
-            return appendTopActivityNotStableHintIfNeeded(actionResult, topActivityStabilityResult)
+        val finalResult = if (!topActivityStabilityResult.isStable) {
+            appendTopActivityNotStableHintIfNeeded(actionResult, topActivityStabilityResult)
+        } else {
+            actionResult
         }
-        return actionResult
+        return finalResult.withTargetDevices(targetDevices)
     }
 
     private fun validateArgumentsBeforeRuntimeCheck(
@@ -90,6 +111,13 @@ class TapMcpToolAction : McpToolAction {
         val text = arguments["text"] as? String
         val resourceId = arguments.resolveId()
         val contentDesc = arguments.resolveDesc()
+        val unit = arguments["unit"]
+        if (x != null && y != null && unit != "dp" && unit != "px") {
+            return invalidModeResult("Absolute coordinates require unit dp or px.")
+        }
+        if (unit != null && (x == null || y == null)) {
+            return invalidModeResult("The unit parameter requires absolute x and y coordinates.")
+        }
 
         return when (action) {
             "tap", "long-press" -> {
@@ -238,7 +266,10 @@ class TapMcpToolAction : McpToolAction {
     private fun tapByCoordinate(adb: IDeviceAdb, x: Int, y: Int, logger: com.intellij.openapi.diagnostic.Logger): McpToolResult {
         logger.debug("tap coordinate mode: device=${adb.serial}, x=$x, y=$y")
         return try {
-            adb.execAdbShellCmd("input tap $x $y")
+            val inputError = execInputCommand(adb, "input tap $x $y", "tap", logger)
+            if (inputError != null) {
+                return McpToolResult.internalErrorResult("tap", inputError)
+            }
             McpToolResult(
                 status = McpToolStatus.OK,
                 message = "tap executed successfully.",
@@ -268,7 +299,10 @@ class TapMcpToolAction : McpToolAction {
                 ?: return screenSizeErrorResult()
             val tapX = percentToCoordinate(xPercent, screenSize.width)
             val tapY = percentToCoordinate(yPercent, screenSize.height)
-            adb.execAdbShellCmd("input tap $tapX $tapY")
+            val inputError = execInputCommand(adb, "input tap $tapX $tapY", "tap", logger)
+            if (inputError != null) {
+                return McpToolResult.internalErrorResult("tap", inputError)
+            }
             McpToolResult(
                 status = McpToolStatus.OK,
                 message = "tap executed successfully.",
@@ -320,7 +354,10 @@ class TapMcpToolAction : McpToolAction {
         logger: com.intellij.openapi.diagnostic.Logger,
     ): McpToolResult {
         return try {
-            adb.execAdbShellCmd("input swipe $x $y $x $y $duration")
+            val inputError = execInputCommand(adb, "input swipe $x $y $x $y $duration", "long-press", logger)
+            if (inputError != null) {
+                return McpToolResult.internalErrorResult("tap", inputError)
+            }
             McpToolResult(
                 status = McpToolStatus.OK,
                 message = "long-press executed successfully.",
@@ -352,7 +389,10 @@ class TapMcpToolAction : McpToolAction {
                 ?: return screenSizeErrorResult()
             val x = percentToCoordinate(xPercent, screenSize.width)
             val y = percentToCoordinate(yPercent, screenSize.height)
-            adb.execAdbShellCmd("input swipe $x $y $x $y $duration")
+            val inputError = execInputCommand(adb, "input swipe $x $y $x $y $duration", "long-press", logger)
+            if (inputError != null) {
+                return McpToolResult.internalErrorResult("tap", inputError)
+            }
             McpToolResult(
                 status = McpToolStatus.OK,
                 message = "long-press executed successfully.",
@@ -414,7 +454,10 @@ class TapMcpToolAction : McpToolAction {
         logger: com.intellij.openapi.diagnostic.Logger,
     ): McpToolResult {
         return try {
-            adb.execAdbShellCmd("input swipe $x $y $endX $endY $duration")
+            val inputError = execInputCommand(adb, "input swipe $x $y $endX $endY $duration", "swipe", logger)
+            if (inputError != null) {
+                return McpToolResult.internalErrorResult("tap", inputError)
+            }
             McpToolResult(
                 status = McpToolStatus.OK,
                 message = "swipe executed successfully.",
@@ -452,7 +495,10 @@ class TapMcpToolAction : McpToolAction {
             val y = percentToCoordinate(yPercent, screenSize.height)
             val endX = percentToCoordinate(endXPercent, screenSize.width)
             val endY = percentToCoordinate(endYPercent, screenSize.height)
-            adb.execAdbShellCmd("input swipe $x $y $endX $endY $duration")
+            val inputError = execInputCommand(adb, "input swipe $x $y $endX $endY $duration", "swipe", logger)
+            if (inputError != null) {
+                return McpToolResult.internalErrorResult("tap", inputError)
+            }
             McpToolResult(
                 status = McpToolStatus.OK,
                 message = "swipe executed successfully.",
@@ -474,6 +520,28 @@ class TapMcpToolAction : McpToolAction {
             logger.warn("swipe percent failed: ${e.message}", e)
             McpToolResult.internalErrorResult("tap", e.message ?: "unknown error")
         }
+    }
+
+    /**
+     * Execute an Android `input` shell command and surface shell-reported errors that ddmlib
+     * does not convert into exceptions. Successful `input tap/swipe` commands produce empty output.
+     */
+    private fun execInputCommand(
+        adb: IDeviceAdb,
+        command: String,
+        actionLabel: String,
+        logger: com.intellij.openapi.diagnostic.Logger,
+    ): String? {
+        val output = adb.execAdbShellCmd(command).trim()
+        if (output.isEmpty()) {
+            return null
+        }
+        if (INPUT_ERROR_PATTERN.containsMatchIn(output)) {
+            logger.warn("$actionLabel shell command '$command' reported error on ${adb.serial}: $output")
+            return "adb shell '$command' failed: $output"
+        }
+        logger.debug("$actionLabel shell command '$command' output on ${adb.serial}: $output")
+        return null
     }
 
     private fun serverResultToToolResult(
@@ -521,7 +589,7 @@ class TapMcpToolAction : McpToolAction {
                 McpToolResult(
                     status = McpToolStatus.ERROR,
                     message = "tap failed. Reason: ${serverResult.matchCount} elements matched. " +
-                        "Use coordinate mode (x+y) or percent mode (xPercent+yPercent) to tap the intended element.",
+                        "Use candidate coordinates with unit=px or use percent mode (xPercent+yPercent).",
                     data = linkedMapOf<String, Any>(
                         "action" to action,
                         "matchCount" to serverResult.matchCount,
@@ -631,6 +699,14 @@ class TapMcpToolAction : McpToolAction {
         return if (width != null && height != null) ScreenSize(width, height) else null
     }
 
+    private fun getScreenDensity(adb: IDeviceAdb): Double? {
+        val densityByType = adb.execAdbShellCmd("wm density").lineSequence()
+            .mapNotNull { DENSITY_PATTERN.matchEntire(it.trim()) }
+            .associate { it.groupValues[1] to it.groupValues[2].toIntOrNull() }
+        val dpi = if ("Override" in densityByType) densityByType["Override"] else densityByType["Physical"]
+        return dpi?.takeIf { it > 0 }?.div(160.0)
+    }
+
     private fun percentToCoordinate(percent: Double, edgeSize: Int): Int {
         if (edgeSize <= 0) {
             return 0
@@ -647,10 +723,12 @@ class TapMcpToolAction : McpToolAction {
         return !text.isNullOrBlank() || !resourceId.isNullOrBlank() || !contentDesc.isNullOrBlank()
     }
 
-    private fun invalidModeResult(): McpToolResult {
+    private fun invalidModeResult(
+        reason: String = "No valid tap mode detected. Provide (x+y with unit), (xPercent+yPercent), or (text/resourceId/contentDesc).",
+    ): McpToolResult {
         return McpToolResult(
             status = McpToolStatus.ERROR,
-            message = "tap failed. Reason: No valid tap mode detected. Provide (x+y), (xPercent+yPercent), or (text/resourceId/contentDesc).",
+            message = "tap failed. Reason: $reason",
             data = emptyMap<String, Any>(),
             artifacts = emptyList(),
             errorCode = McpErrorCode.INVALID_PARAMS,
@@ -737,28 +815,6 @@ class TapMcpToolAction : McpToolAction {
                 )
             }
         }
-    }
-
-    private fun resolveOnlineDevice(runtime: IMcpRuntime): SelectedAdb? {
-        val selectionResult = DeviceSelectionResolver().resolve(runtime.deployTargetManager)
-        if (selectionResult !is DeviceSelectionResult.Selected) {
-            return null
-        }
-        val adb = PlatformApi.toDeviceAdb(selectionResult.device) ?: return null
-        if (!adb.isOnline) {
-            return null
-        }
-        return SelectedAdb(adb = adb)
-    }
-
-    private fun noDeviceResult(toolName: String): McpToolResult {
-        return McpToolResult(
-            status = McpToolStatus.ERROR,
-            message = "$toolName failed. Reason: No connected device is available.",
-            data = emptyMap<String, Any>(),
-            artifacts = emptyList(),
-            errorCode = McpErrorCode.NO_DEVICE,
-        )
     }
 
     private fun waitTopActivityOnResumeStable(adb: IDeviceAdb): TopActivityStabilityResult {
@@ -904,11 +960,17 @@ class TapMcpToolAction : McpToolAction {
     companion object {
         private const val ACTIVITY_DUMP_COMMAND = "dumpsys activity activities"
         private const val TOP_ACTIVITY_STABLE_TIMEOUT_MS = 5_000L
-        private const val TOP_ACTIVITY_STABLE_INTERVAL_MS = 1_000L
+        private const val TOP_ACTIVITY_STABLE_INTERVAL_MS = 250L
         private const val ON_RESUME_STATE = "onResume"
         private val TOP_ACTIVITY_KEYWORDS = listOf("topResumedActivity", "mResumedActivity", "mFocusedActivity")
         private val STATE_PATTERN = Regex("\\bstate=([A-Za-z_]+)\\b")
         private val SIZE_PATTERN = Regex("""(\d+)\s*x\s*(\d+)""")
+        private val DENSITY_PATTERN = Regex("""(Physical|Override) density:\s*(\d+)""")
+        private val INPUT_ERROR_PATTERN = Regex(
+            """\b(error|exception|killed|failed|permission|not found|inaccessible|unknown command|usage:|aborted|segfault)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val ABSOLUTE_COORDINATE_KEYS = setOf("x", "y", "endX", "endY")
         private const val DEFAULT_LONG_PRESS_DURATION_MS = 500
         private const val DEFAULT_SWIPE_DURATION_MS = 300
         private const val MIN_DURATION_MS = 50

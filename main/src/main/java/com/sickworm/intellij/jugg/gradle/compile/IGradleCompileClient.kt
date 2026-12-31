@@ -1,9 +1,9 @@
 package com.sickworm.intellij.jugg.gradle.compile
 
 import com.intellij.openapi.Disposable
-import com.sickworm.intellij.jugg.project.data.ModuleBuildPathInfo
+import com.sickworm.intellij.jugg.project.info.ModuleBuildPathInfo
 import com.sickworm.intellij.jugg.ide.bean.JuggGradleCompileOptions
-import com.sickworm.intellij.jugg.project.JuggException
+import com.sickworm.intellij.jugg.JuggException
 import com.sickworm.intellij.jugg.project.dependency.DependencyDiffResultSet
 import java.io.File
 import kotlin.jvm.Throws
@@ -57,6 +57,17 @@ interface IGradleCompileClient : Disposable {
     fun fetchLibraryChanges(incDeployTimes: Int): DependencyDiffResultSet?
 
     fun cancelAction(isByUser: Boolean)
+
+    /**
+     * Marks the start of a full-compile session whose remote build directory lock should remain held
+     * across [compileAndFetchResult] and the subsequent [fetchClasspathResult] call.
+     */
+    fun beginRemoteBuildSession() = Unit
+
+    /**
+     * Ends a full-compile session and releases any retained remote build directory lock.
+     */
+    fun endRemoteBuildSession() = Unit
 
     /**
      * TerminalOutputListener abstracts stdout/stderr/progress callbacks during Gradle command execution.

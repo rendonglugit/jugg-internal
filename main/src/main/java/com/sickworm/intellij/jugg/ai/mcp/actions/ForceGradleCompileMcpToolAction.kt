@@ -20,6 +20,7 @@ class ForceGradleCompileMcpToolAction : McpToolAction {
         inputSchema = McpJsonSchemaObject(
             properties = mapOf(
                 "projectDir" to McpToolSchemas.projectDirProperty,
+                "serial" to McpToolSchemas.serialProperty,
                 "waitAppReadyAfterSuccess" to McpToolSchemas.waitAppReadyAfterSuccessProperty,
             ),
             required = listOf("projectDir"),
@@ -38,7 +39,15 @@ class ForceGradleCompileMcpToolAction : McpToolAction {
                         "status" to McpJsonSchemaProperty(type = "string", `enum` = listOf("running", "success", "failed", "canceled")),
                         "triggered" to McpJsonSchemaProperty(type = "boolean"),
                         "isCompileSuccess" to McpJsonSchemaProperty(type = "boolean", description = "Whether compilation succeeded. Absent when unknown."),
-                        "isDeploySuccess" to McpJsonSchemaProperty(type = "boolean", description = "Whether deployment succeeded. Absent when deploy was skipped or not applicable (gradle-build has no separate deploy step)."),
+                        "isDeploySuccess" to McpJsonSchemaProperty(type = "boolean", description = "Whether deployment after the Gradle build succeeded."),
+                        "indicator" to McpJsonSchemaProperty(
+                            type = "object",
+                            properties = mapOf(
+                                "text" to McpJsonSchemaProperty(type = "string"),
+                            ),
+                            additionalProperties = false,
+                        ),
+                        "targetDevices" to McpToolSchemas.targetDevicesProperty,
                         "detail" to McpJsonSchemaProperty(type = "string", description = "Preview of compile/deploy diagnostic output when available."),
                         "detailLength" to McpJsonSchemaProperty(type = "number", description = "Original diagnostic output length before preview truncation."),
                         "detailTruncated" to McpJsonSchemaProperty(type = "boolean", description = "Whether detail only contains a tail preview."),
@@ -52,14 +61,19 @@ class ForceGradleCompileMcpToolAction : McpToolAction {
 
     override fun execute(arguments: Map<String, Any?>, runtime: IMcpRuntime): McpToolResult {
         val waitAppReadyAfterSuccess = arguments["waitAppReadyAfterSuccess"] as? Boolean ?: false
-        return forceGradleCompileAction(runtime, waitAppReadyAfterSuccess)
+        return forceGradleCompileAction(runtime, waitAppReadyAfterSuccess, arguments.deviceSerial())
     }
 
-    private fun forceGradleCompileAction(runtime: IMcpRuntime, waitAppReadyAfterSuccess: Boolean): McpToolResult {
+    private fun forceGradleCompileAction(
+        runtime: IMcpRuntime,
+        waitAppReadyAfterSuccess: Boolean,
+        targetDeviceSerial: String?,
+    ): McpToolResult {
         return try {
             val trigger = CompileJobManager.triggerForceGradleCompile(
                 runtime = runtime,
                 waitAppReadyAfterSuccess = waitAppReadyAfterSuccess,
+                targetDeviceSerial = targetDeviceSerial,
             )
             val isFinalSuccess = trigger.isFinal && trigger.status == "success"
             val isStillRunning = !trigger.isFinal
@@ -78,6 +92,12 @@ class ForceGradleCompileMcpToolAction : McpToolAction {
             )
             trigger.isCompileSuccess?.let { data["isCompileSuccess"] = it }
             trigger.isDeploySuccess?.let { data["isDeploySuccess"] = it }
+            if (!trigger.isFinal && trigger.indicatorText.isNotBlank()) {
+                data["indicator"] = mapOf("text" to trigger.indicatorText)
+            }
+            if (trigger.targetDevices.isNotEmpty()) {
+                data["targetDevices"] = trigger.targetDevices.toPublicTargetDevices()
+            }
             val artifacts = mutableListOf<com.sickworm.intellij.jugg.ai.mcp.McpArtifact>()
             if (status == McpToolStatus.ERROR) {
                 CompileAndDeployMcpToolAction.attachDetailToData(

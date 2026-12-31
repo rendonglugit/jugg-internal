@@ -1,5 +1,6 @@
 package com.sickworm.intellij.jugg.cmdline.incremental
 
+import com.sickworm.intellij.jugg.cmdline.CmdLineTaskRuntime
 import com.sickworm.intellij.jugg.cmdline.createBaselineConstRefEngine
 import com.sickworm.intellij.jugg.cmdline.loadCiProjectInfo
 import com.intellij.openapi.Disposable
@@ -7,19 +8,14 @@ import com.intellij.openapi.diagnostic.Logger
 import com.sickworm.intellij.jugg.compiler.CompileResult
 import com.sickworm.intellij.jugg.compiler.ICompileContext
 import com.sickworm.intellij.jugg.compiler.IIncrementalCompileRetryResolver
-import com.sickworm.intellij.jugg.compiler.changeBaseDir
 import com.sickworm.intellij.jugg.compiler.custom.CustomCompilerManager
 import com.sickworm.intellij.jugg.deploy.*
-import com.sickworm.intellij.jugg.gradle.compile.isChild
+import com.sickworm.intellij.jugg.compiler.context.BaseCompileContext
 import com.sickworm.intellij.jugg.ide.bean.JuggSettings
-import com.sickworm.intellij.jugg.project.BaseCompileContext
-import com.sickworm.intellij.jugg.project.CoroutineBackgroundTaskRunner
-import com.sickworm.intellij.jugg.project.FileChangesHandler
-import com.sickworm.intellij.jugg.project.JuggPathManager
-import com.sickworm.intellij.jugg.project.ProjectInfoSerializer
-import com.sickworm.intellij.jugg.project.data.JuggProjectInfo
-import com.sickworm.intellij.jugg.project.data.LibraryDependency
-import com.sickworm.intellij.jugg.server.JuggServer
+import com.sickworm.intellij.jugg.project.change.FileChangesHandler
+import com.sickworm.intellij.jugg.project.runtime.JuggPathManager
+import com.sickworm.intellij.jugg.project.info.JuggProjectInfo
+import com.sickworm.intellij.jugg.project.info.ProjectInfoRelocator
 import kotlinx.coroutines.CoroutineScope
 import java.io.File
 
@@ -32,8 +28,15 @@ class CmdLineContextManager(
     private val logger: Logger,
 ) {
 
+    private val runtime = CmdLineTaskRuntime(pathManager, coroutineScope, logger)
+    val deployStateManager = runtime.deployStateManager
+    val taskRunnerManager = runtime.taskRunnerManager
+    val juggServer = runtime.juggServer
+
     val disposer = object : Disposable {
         override fun dispose() {
+            customCompilerManager.close()
+            runtime.dispose()
             deployFileManager.dispose()
         }
     }
@@ -44,30 +47,20 @@ class CmdLineContextManager(
         logger,
     )
 
-    private val backgroundTaskRunner = CoroutineBackgroundTaskRunner(coroutineScope)
-
-    private val constRefEngine = pathManager.createBaselineConstRefEngine(backgroundTaskRunner, logger)
+    private val constRefEngine = pathManager.createBaselineConstRefEngine(taskRunnerManager, logger)
 
     val deployFileManager = DeployFileManager(
         pathManager,
-        backgroundTaskRunner,
+        taskRunnerManager,
         logger,
         constRefEngine,
     )
-
-    val deployStateManager = object : IDeployStateManager {
-        override fun updateDeployState(): JuggDeployState {
-            return JuggDeployState.READY
-        }
-    }
 
     val dependencyMissingResolver = object : IIncrementalCompileRetryResolver {
         override fun resolve(compileResult: CompileResult): Boolean {
             return false
         }
     }
-
-    val juggServer = JuggServer(pathManager.projectDir.name, pathManager, coroutineScope, logger)
 
     val customCompilerManager = CustomCompilerManager(pathManager.projectDir, pathManager.customCompilerDir, juggServer, logger)
 
@@ -86,6 +79,7 @@ class CmdLineContextManager(
     }
 
     fun init(initializeApkData: Boolean = true): ICompileContext {
+        juggServer.initialize()
         compileContext = createCompileContext(initializeApkData)
         return compileContext
     }
@@ -117,95 +111,16 @@ class CmdLineContextManager(
 
         val historyProjectDir = deployHistoryManager.historyProjectDir
             ?: throw IncrementalException("Can not found history project dir, please run 'base' command first.")
-
-        fun File.convertSourceBaseDir(): File {
-            if (!this.isChild(historyProjectDir)) {
-                return this
-            }
-            return changeBaseDir(historyProjectDir, pathManager.projectDir)
-        }
-        fun List<File>.convertSourceBaseDir(): List<File> {
-            return this.map {
-                it.convertSourceBaseDir()
-            }
-        }
-
         val historyJuggRootDir = File(historyProjectDir, "build/jugg")
-        fun File.convertBuildBaseDir(): File {
-            if (!this.isChild(historyJuggRootDir)) {
-                return this
-            }
-            return changeBaseDir(historyJuggRootDir, pathManager.juggRootDir)
-        }
-        fun List<LibraryDependency>.convertBuildBaseDir(): List<LibraryDependency> {
-            return this.map {
-                it.copy(file = it.file.convertBuildBaseDir())
-            }
-        }
-        fun List<File>.convertBuildBaseDir(): List<File> {
-            return this.map {
-                it.convertBuildBaseDir()
-            }
-        }
 
-        val projectInfo = getProjectInfo()
-        val modules = projectInfo.modules.mapValues { (_, baseModule) ->
-            baseModule.copy(
-                moduleRootDir = baseModule.moduleRootDir.convertSourceBaseDir(),
-                projectRootDir = baseModule.projectRootDir.convertSourceBaseDir(),
-                sourceDirs = baseModule.sourceDirs.convertSourceBaseDir(),
-                kotlinCommonSourceDirs = baseModule.kotlinCommonSourceDirs.convertSourceBaseDir(),
-                resourceDirs = baseModule.resourceDirs.convertSourceBaseDir(),
-                assetsDirs = baseModule.assetsDirs.convertSourceBaseDir(),
-                manifestFile = baseModule.manifestFile?.convertSourceBaseDir(),
-                buildPathInfo = baseModule.buildPathInfo.copy(
-                    projectRootDir = baseModule.buildPathInfo.projectRootDir.convertBuildBaseDir(),
-                    moduleRootDir = baseModule.buildPathInfo.moduleRootDir.convertBuildBaseDir(),
-                ),
-                signingConfigs = baseModule.signingConfigs?.map {
-                    it.copy(
-                        keystore = it.keystore?.convertSourceBaseDir(),
-                    )
-                },
-                libraryDependencies = baseModule.libraryDependencies.convertBuildBaseDir(),
-                runtimeLibraryDependencies = baseModule.runtimeLibraryDependencies.convertBuildBaseDir(),
-                annotationProcessorDependencies = baseModule.libraryDependencies.convertBuildBaseDir(),
-                kaptDependencies = baseModule.kaptDependencies.convertBuildBaseDir(),
-                kotlinPlugins = baseModule.kotlinPlugins?.convertBuildBaseDir(),
-                kotlinExtensions = baseModule.kotlinExtensions?.convertBuildBaseDir(),
-                coreLibraryDesugaring = baseModule.coreLibraryDesugaring?.convertBuildBaseDir(),
-                kspInfo = baseModule.kspInfo?.let {
-                    it.copy(processorDependencies = it.processorDependencies.convertBuildBaseDir(),
-                        runtimeDependencies = it.runtimeDependencies.convertBuildBaseDir())
-                },
-                composeResourceInfo = baseModule.composeResourceInfo?.let { composeInfo ->
-                    composeInfo.copy(
-                        generatorClasspath = composeInfo.generatorClasspath.convertBuildBaseDir(),
-                        resourceDirectories = composeInfo.resourceDirectories.map {
-                            it.copy(directory = it.directory.convertSourceBaseDir())
-                        },
-                    )
-                },
-                externalBuildInfos = baseModule.externalBuildInfos.map { buildInfo ->
-                    buildInfo.copy(
-                        inputDirs = buildInfo.inputDirs.map {
-                            it.copy(directory = it.directory.convertSourceBaseDir())
-                        },
-                        assetsOutputDir = buildInfo.assetsOutputDir?.convertSourceBaseDir(),
-                        nativeOutput = buildInfo.nativeOutput?.convertSourceBaseDir(),
-                        configFiles = buildInfo.configFiles.convertSourceBaseDir(),
-                        excludedDirs = buildInfo.excludedDirs.convertSourceBaseDir(),
-                        prerequisites = buildInfo.prerequisites.map { prerequisite ->
-                            prerequisite.copy(
-                                generatedSourceDirs = prerequisite.generatedSourceDirs.map { dir ->
-                                    dir.copy(directory = dir.directory.convertSourceBaseDir())
-                                },
-                            )
-                        },
-                    )
-                },
-            )
-        }
+        val relocatedProjectInfo = ProjectInfoRelocator.relocateForCi(
+            projectInfo = getProjectInfo(),
+            historyProjectDir = historyProjectDir,
+            targetProjectDir = pathManager.projectDir,
+            historyJuggRootDir = historyJuggRootDir,
+            targetJuggRootDir = pathManager.juggRootDir,
+        )
+        val modules = relocatedProjectInfo.modules
 
         val baseContext = BaseCompileContext(
             logger = logger,
@@ -214,7 +129,7 @@ class CmdLineContextManager(
             tempModuleDir = File(pathManager.compileRootDir, "temp_module"),
             modules = modules,
             projectDir = pathManager.projectDir,
-            agpR8Classpath = projectInfo.agpR8Classpath,
+            agpR8Classpath = relocatedProjectInfo.agpR8Classpath,
             deployFileManager = deployFileManager,
             deployHistoryManager = deployHistoryManager,
             incrementalDataDir = File(pathManager.compileRootDir, "incremental"),
@@ -227,6 +142,11 @@ class CmdLineContextManager(
         fileChangesHandler.init(baseContext)
         if (initializeApkData) {
             deployFileManager.init(baseContext.apkInfos, emptyList(), null)
+            deployFileManager.updateModuleInfos(
+                baseContext.modules,
+                baseContext.mappingFile,
+                initializeConstRefScan = false,
+            )
         }
         return baseContext
     }

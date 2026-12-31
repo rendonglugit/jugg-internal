@@ -11,6 +11,7 @@ class IssueReportUploader(client: Any? = null) {
         autoUpload: IssueReportAutoUpload? = null,
         projectName: String? = null,
         username: String? = null,
+        verifiedContent: ByteArray? = null,
     ): IssueReportUploadResult = IssueReportUploadResult(
         false, null, "Diagnostics upload is disabled in the internal build. Save diagnostics locally.",
     )

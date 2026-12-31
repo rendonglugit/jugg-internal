@@ -46,10 +46,12 @@ import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JList
 import javax.swing.JPanel
+import javax.swing.JSpinner
 import javax.swing.KeyStroke
 import javax.swing.ListSelectionModel
 import javax.swing.ScrollPaneConstants
 import javax.swing.Scrollable
+import javax.swing.SpinnerNumberModel
 import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 import javax.swing.Timer
@@ -99,6 +101,9 @@ class JuggControlPanel(
     private val settingRows = mutableMapOf<JuggControlPanelController.Setting, JComponent>()
     private val settingGroups = linkedMapOf<String, JPanel>()
     private val forceCompatDevicesPanel = contentPanel(4)
+    private var cacheBackupPolicyCombo: ComboBox<String>? = null
+    private var maxCacheSnapshotsSpinner: JSpinner? = null
+    private var maxCacheSizeGiBSpinner: JSpinner? = null
     private var latestSnapshot = JuggControlPanelSnapshot()
     private var modelSubscription: AutoCloseable? = null
     private var selectedLogSource = "all"
@@ -239,9 +244,9 @@ class JuggControlPanel(
         name = "quickActions"
         add(actionGroup("Build",
             actionLink("Fallback to Gradle", controller::fullGradleBuild),
-            actionLink("Clear Jugg Build", controller::resetJuggCache)))
+            actionLink("Clear Jugg build", controller::resetJuggCache)))
         add(actionGroup("Device",
-            actionLink("Restart App", controller::restartApp),
+            actionLink("Restart app", controller::restartApp, disableWhileRunning = false),
             actionLink("Clear app data", controller::cleanAndReinstall)))
     }
 
@@ -295,7 +300,7 @@ class JuggControlPanel(
         val sourceFilter = ComboBox(arrayOf("ALL", "IDE")).apply {
             name = "logs.source"
             addActionListener {
-                selectedLogSource = listOf("all", "ide")[selectedIndex]
+                selectedLogSource = listOf("all", "ide", "mcp")[selectedIndex]
                 refreshLogs()
             }
         }
@@ -359,21 +364,26 @@ class JuggControlPanel(
     private fun createSettings(): JComponent {
         val groups = listOf(
             settingGroup("Run behavior", "runBehavior",
-                settingToggle("Confirm fallback when no files changed", "Ask before running a full Gradle build.", JuggControlPanelController.Setting.CONFIRM_FALLBACK),
-                settingToggle("Confirm fallback when too many changes", "Ask before running a full Gradle build.", JuggControlPanelController.Setting.CONFIRM_FALLBACK_WHEN_TOO_MANY_CHANGES),
-                settingToggle("Always restart app after deployment", "Disables hot reload to ensure global state is reinitialized.", JuggControlPanelController.Setting.ALWAYS_RESTART)),
+                settingToggle(JuggControlPanelController.Setting.CONFIRM_FALLBACK),
+                settingToggle(JuggControlPanelController.Setting.CONFIRM_FALLBACK_WHEN_TOO_MANY_CHANGES),
+                settingToggle(JuggControlPanelController.Setting.ALWAYS_RESTART)),
             settingGroup("Deployment", "deployment",
-                settingToggle("Quick deploy", "Skip app startup when direct overlay is available.", JuggControlPanelController.Setting.QUICK_DEPLOY),
-                settingToggle(".so(native library) hot update", "Fast hot update .so libraries instead of updating APK.", JuggControlPanelController.Setting.SO_HOT_UPDATE),
-                settingToggle("Auto fallback after deploy failure", "Recover with a full Gradle build.", JuggControlPanelController.Setting.AUTO_FALLBACK),
-                settingToggle("Embed changes into APK", "Supports Android RemoteViews with a slower deploy.", JuggControlPanelController.Setting.EMBED_APK),
+                settingToggle(JuggControlPanelController.Setting.QUICK_DEPLOY),
+                settingToggle(JuggControlPanelController.Setting.SO_HOT_UPDATE),
+                settingToggle(JuggControlPanelController.Setting.AUTO_FALLBACK),
+                settingToggle(JuggControlPanelController.Setting.EMBED_APK),
                 forceCompatDevicesPanel),
             settingGroup("Compiler", "compiler",
-                settingToggle("Use project Kotlin compiler", "Matches the compiler configured by the project.", JuggControlPanelController.Setting.PROJECT_KOTLIN),
-                settingToggle("Backup classpath", "May improve recovery at the cost of extra storage.", JuggControlPanelController.Setting.BACKUP_CLASSPATH),
-                settingToggle("Gradle fallback compile no daemon", "Adds --no-daemon to Gradle fallback compile commands.", JuggControlPanelController.Setting.GRADLE_COMPILE_NO_DAEMON)),
+                settingToggle(JuggControlPanelController.Setting.PROJECT_KOTLIN),
+                settingToggle(JuggControlPanelController.Setting.BACKUP_CLASSPATH),
+                settingToggle(JuggControlPanelController.Setting.GRADLE_COMPILE_NO_DAEMON)),
+            settingGroup("Cache snapshots", "cacheSnapshots",
+                createCacheBackupPolicyRow(),
+                createCacheMaxSnapshotsRow(),
+                createCacheMaxSizeGiBRow(),
+                createCacheSnapshotActionsRow()),
             settingGroup("Advanced", "advanced",
-                settingAction("Clear Jugg Build", "Delete Jugg project build data and reinitialize the project.", "Clear…", controller::resetJuggCache),
+                settingAction("Clear Jugg build", "Delete Jugg project build data and reinitialize the project.", "Clear…", controller::resetJuggCache),
                 settingAction("Mark as project synced and re-init compiler", "Reload project information without running Gradle sync.", "Mark synced…", controller::markAsProjectSyncedAndReInitCompiler),
                 settingAction("Mark as Gradle compiled and re-init compiler", "Reuse the selected Jugg configuration outputs without building.", "Mark compiled…", controller::markAsGradleCompiledAndReInitCompiler)),
         )
@@ -402,10 +412,10 @@ class JuggControlPanel(
     }
 
     private fun settingToggle(
-        label: String,
-        help: String,
         setting: JuggControlPanelController.Setting,
     ): JComponent {
+        val label = setting.definition.label
+        val help = setting.definition.description
         val toggle = JBCheckBox(label).apply {
             addActionListener {
                 if (!isRenderingSettings) {
@@ -425,6 +435,81 @@ class JuggControlPanel(
             add(toggle)
             add(secondaryLabel(help).apply { border = JBUI.Borders.emptyLeft(24) })
         }.also { settingRows[setting] = it }
+    }
+
+    private fun createCacheBackupPolicyRow(): JComponent {
+        val definition = com.sickworm.intellij.jugg.ide.bean.JuggSettingDefinition.find("cacheBackupOnCompileCommandChange")
+        val combo = ComboBox(arrayOf("ask", "auto", "never")).apply {
+            name = "settings.cacheBackupOnCompileCommandChange"
+            renderer = object : ColoredListCellRenderer<String>() {
+                override fun customizeCellRenderer(
+                    list: JList<out String>,
+                    value: String?,
+                    index: Int,
+                    selected: Boolean,
+                    hasFocus: Boolean,
+                ) {
+                    append(when (value) {
+                        "auto" -> "Auto"
+                        "never" -> "Never"
+                        else -> "Ask"
+                    })
+                }
+            }
+            addActionListener {
+                if (!isRenderingSettings) {
+                    val selected = selectedItem as? String ?: return@addActionListener
+                    controller.updateSettingValue(definition.key, definition.label, selected)
+                }
+            }
+        }
+        cacheBackupPolicyCombo = combo
+        return settingRow(definition.label, definition.description, combo)
+    }
+
+    private fun createCacheMaxSnapshotsRow(): JComponent {
+        val definition = com.sickworm.intellij.jugg.ide.bean.JuggSettingDefinition.find("maxCacheSnapshotsPerProject")
+        val spinner = JSpinner(SpinnerNumberModel(5, 1, 100, 1)).apply {
+            name = "settings.maxCacheSnapshotsPerProject"
+            addChangeListener {
+                if (!isRenderingSettings) {
+                    val value = (value as? Number)?.toInt() ?: return@addChangeListener
+                    controller.updateSettingValue(definition.key, definition.label, value.toString())
+                }
+            }
+        }
+        maxCacheSnapshotsSpinner = spinner
+        return settingRow(definition.label, definition.description, spinner)
+    }
+
+    private fun createCacheMaxSizeGiBRow(): JComponent {
+        val definition = com.sickworm.intellij.jugg.ide.bean.JuggSettingDefinition.find("maxCacheSnapshotSizeGiB")
+        val spinner = JSpinner(SpinnerNumberModel(10, 1, 1024, 1)).apply {
+            name = "settings.maxCacheSnapshotSizeGiB"
+            addChangeListener {
+                if (!isRenderingSettings) {
+                    val value = (value as? Number)?.toInt() ?: return@addChangeListener
+                    controller.updateSettingValue(definition.key, definition.label, value.toString())
+                }
+            }
+        }
+        maxCacheSizeGiBSpinner = spinner
+        return settingRow(definition.label, definition.description, spinner)
+    }
+
+    private fun createCacheSnapshotActionsRow(): JComponent {
+        val backUpLink = ActionLink("Back up now…") { controller.backupCurrentCacheSnapshot() }.apply {
+            name = "settings.cacheSnapshots.backUp"
+        }
+        val manageLink = ActionLink("Manage…") { controller.manageCacheSnapshots() }.apply {
+            name = "settings.cacheSnapshots.manage"
+        }
+        return JPanel(HorizontalLayout(JBUI.scale(16))).transparent().apply {
+            name = "Back up now Manage cache snapshots"
+            border = JBUI.Borders.empty(6, 4)
+            add(backUpLink)
+            add(manageLink)
+        }
     }
 
     private fun settingAction(label: String, help: String, text: String, action: () -> Unit): JComponent {
@@ -525,8 +610,15 @@ class JuggControlPanel(
         actions.forEach(::add)
     }
 
-    private fun actionLink(text: String, action: () -> Unit): ActionLink = ActionLink(text) { action() }
-        .also(quickActions::add)
+    private fun actionLink(
+        text: String,
+        action: () -> Unit,
+        disableWhileRunning: Boolean = true,
+    ): ActionLink = ActionLink(text) { action() }.apply {
+        autoHideOnDisable = false
+    }.also {
+        if (disableWhileRunning) quickActions.add(it)
+    }
 
     private fun verticalGap(size: Int): Component = Box.createVerticalStrut(JBUI.scale(size))
 
@@ -606,7 +698,7 @@ class JuggControlPanel(
                 else -> "Ready for incremental compile"
             }
             currentTaskDetailLabel.text = when {
-                lastRun?.status == JuggEventStatus.FAILED -> lastRun.failureReason ?: "Open Logs for details"
+                lastRun?.status == JuggEventStatus.FAILED -> lastRun.failureReason ?: "Open logs for details"
                 snapshot.context.changedFileCount == 0 -> "No pending changes"
                 else -> changedFileSummary(snapshot.context.changedFiles)
             }
@@ -743,6 +835,9 @@ class JuggControlPanel(
         )
         isRenderingSettings = true
         values.forEach { (setting, enabled) -> settingToggles[setting]?.isSelected = enabled }
+        cacheBackupPolicyCombo?.selectedItem = settings.cacheBackupOnCompileCommandChange
+        maxCacheSnapshotsSpinner?.value = settings.maxCacheSnapshotsPerProject.coerceIn(1, 100)
+        maxCacheSizeGiBSpinner?.value = settings.maxCacheSnapshotSizeGiB.coerceIn(1, 1024)
         isRenderingSettings = false
         listOf(
             JuggControlPanelController.Setting.QUICK_DEPLOY,

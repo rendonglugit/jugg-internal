@@ -3,9 +3,9 @@ package com.sickworm.intellij.jugg.deploy
 import com.sickworm.intellij.jugg.apk.ApkInfo
 import com.sickworm.intellij.jugg.compiler.BuildTarget
 import com.sickworm.intellij.jugg.compiler.CompileOutput
-import com.sickworm.intellij.jugg.project.data.ModuleBuildPathInfo
-import com.sickworm.intellij.jugg.project.data.ModuleInfo
-import com.sickworm.intellij.jugg.project.ChangedFile
+import com.sickworm.intellij.jugg.project.info.ModuleBuildPathInfo
+import com.sickworm.intellij.jugg.project.info.ModuleInfo
+import com.sickworm.intellij.jugg.project.change.ChangedFile
 import com.sickworm.intellij.jugg.ide.bean.JuggGradleCompileOptions
 import java.io.File
 
@@ -115,6 +115,18 @@ interface IDeployHistoryManager {
      * Update the ignore update build file rules to filter result of [filterUnchangedFiles]
      */
     fun updateDontFilterIgnoredFileRules(rules: List<String>)
+
+    /** Clears in-memory history/context caches after disk state is replaced by a cache copy or restore. */
+    fun invalidateCache() = Unit
+
+    /** True only when this Host observed the start of the current undeployed compile sequence. */
+    val ownsPendingCompileLog: Boolean get() = false
+
+    /** Returns project-relative paths marked as forced recompile from a restored cache snapshot. */
+    fun getForcedRecompilePaths(): Set<String> = emptySet()
+
+    /** Persists project-relative paths that must be recompiled after a cache copy or restore. */
+    fun setForcedRecompilePaths(relativePaths: Collection<String>) = Unit
 }
 
 /**

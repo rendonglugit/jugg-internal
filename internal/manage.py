@@ -26,6 +26,38 @@ def git(*args):
     return run(["git", *args], capture_output=True, text=True).stdout.strip()
 
 
+def checked_relative_link(path, names):
+    """Retain upstream tracked relative symlinks without following or archiving outside files."""
+    link = os.readlink(path)
+    if os.path.isabs(link):
+        raise SystemExit(f"Absolute source symlink refused: {path.name}")
+    try:
+        target = (path.parent / link).resolve(strict=True)
+        relative = target.relative_to(ROOT.resolve()).as_posix()
+    except (ValueError, OSError, RuntimeError):
+        raise SystemExit(f"Source symlink escapes repository or is broken: {path.name}")
+    if relative not in names or not target.is_file():
+        raise SystemExit(f"Source symlink must refer to a tracked regular file: {path.name}")
+    return link
+
+
+def source_archive(destination):
+    import tarfile
+    names = set(filter(None, git("ls-files", "--cached", "-z").split("\0")))
+    with tarfile.open(destination, "w:gz", compresslevel=1, dereference=False) as tar:
+        for name in sorted(names):
+            path = ROOT / name
+            if path.is_symlink():
+                checked_relative_link(path, names)
+            elif not path.is_file():
+                raise SystemExit(f"Cannot include non-regular tracked source: {name}")
+            try:
+                path.parent.resolve().relative_to(ROOT.resolve())
+            except ValueError:
+                raise SystemExit(f"Source parent escapes repository: {name}")
+            tar.add(path, arcname=name, recursive=False)
+
+
 def snapshot():
     files = git("ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0")
     result = {}
@@ -40,7 +72,10 @@ def snapshot():
                     or name in ("internal/manage.py", "internal/build.gradle", "internal/test_manage.py")
                     or "/src/test/java/com/sickworm/intellij/jugg/privacy/" in name)
         path = ROOT / name
-        if selected and path.is_file():
+        if selected and path.is_symlink():
+            link = checked_relative_link(path, set(files))
+            result[name] = hashlib.sha256(b"symlink\0" + os.fsencode(link)).hexdigest()
+        elif selected and path.is_file():
             result[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     return result
 
@@ -87,7 +122,7 @@ def sync(ref):
 
 def inspect_jar(data, label):
     forbidden = (b"okhttp3/Request", b"java/net/HttpURLConnection", b"java/net/URLConnection",
-                 b"com/jcraft/jsch/JSch", b"com/jcraft/jsch/Session", b"java/net/http/HttpClient")
+                 b"com/jcraft/jsch/JSch", b"com/jcraft/jsch/Session", b"java/net/http/HttpClient", b"com/sun/net/httpserver", b"java/net/ServerSocket", b"java/net/Socket")
     seen = set()
     with zipfile.ZipFile(io.BytesIO(data)) as jar:
         for name in jar.namelist():
@@ -95,6 +130,8 @@ def inspect_jar(data, label):
                 raise SystemExit("Removed agent installation UI found in JAR")
             if name.startswith("docs/skills/") or name.endswith("docs-skills.zip"):
                 raise SystemExit("Agent skills or CLI payload found in JAR")
+            if re.search(r"(^|/)(sshpass[^/]*|askpass\.exe)$", name, re.I):
+                raise SystemExit("Remote SSH helper executable found in JAR")
             if name.endswith("config/servers.json"):
                 raise SystemExit("Backend server configuration found in JAR")
             if name == "META-INF/plugin.xml":
@@ -120,9 +157,11 @@ def verify_zip(path):
     seen = set()
     with zipfile.ZipFile(path) as archive:
         for entry in archive.namelist():
+            if re.search(r"(^|/)(sshpass[^/]*|askpass\.exe)$", entry, re.I):
+                raise SystemExit("Remote SSH helper executable found in ZIP")
             if entry.endswith("config/servers.json"):
                 raise SystemExit("Backend server configuration found in ZIP")
-            if "/docs/skills/" in entry or entry.endswith("docs-skills.zip"):
+            if "/docs/skills/" in entry or entry.endswith("docs-skills.zip") or "/standalone/" in entry or entry.endswith("standalone_bundle_manifest.json"):
                 raise SystemExit("Agent skills or CLI payload found in ZIP")
             if re.match(r"(okhttp|jsch)-.*\.jar$", Path(entry).name):
                 raise SystemExit("Unused network transport library found in local-only ZIP")
@@ -169,16 +208,8 @@ def build(offline=False):
     output.mkdir(exist_ok=True)
     shutil.copy2(artifact, output / artifact.name)
     source = output / "jugg-internal-source.tar.gz"
-    # Only tracked, reviewed source from the clean checkout; never package local files or logs.
-    import tarfile
-    with tarfile.open(source, "w:gz", compresslevel=1) as tar:
-        for name in git("ls-files", "--cached", "-z").split("\0"):
-            if not name:
-                continue
-            path = ROOT / name
-            if path.is_symlink() or not path.is_file():
-                raise SystemExit(f"Cannot include non-regular tracked source: {name}")
-            tar.add(path, arcname=name, recursive=False)
+    # Only tracked, reviewed source; preserve safe upstream relative links without following them.
+    source_archive(source)
     metadata = {"revision": revision, "dirty": bool(git("status", "--porcelain")),
                 "upstream_reviewed": json.loads(BASELINE.read_text())["upstream"],
                 "files": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()

@@ -4,7 +4,7 @@ package com.sickworm.intellij.jugg.ai.mcp.actions
  * McpToolActionRegistry registers and looks up mcp tool handlers.
  */
 class McpToolActionRegistry(
-    actions: List<McpToolAction> = emptyList(),
+    actions: List<McpToolAction> = defaultActions(),
 ) {
 
     /**
@@ -20,7 +20,9 @@ class McpToolActionRegistry(
         const val REINSTALL = "clean-reinstall"
         const val GRADLE_BUILD = "gradle-build"
         const val GET_COMPILE_STATUS = "get-compile-status"
-        const val SSH_INFO = "ssh-info"
+        const val REMOTE_COMMAND = "remote-command"
+        const val REPORT_PREPARE = "report-prepare"
+        const val REPORT_UPLOAD = "report-upload"
         const val DEVICES = "devices"
         const val SCREENSHOT = "screenshot"
         const val RECORD_START = "record-start"
@@ -33,10 +35,14 @@ class McpToolActionRegistry(
         const val TAP = "tap"
         const val GET_STATUS = "status"
         const val VERSION = "version"
+        const val SETTINGS = "settings"
+        const val RUN_CONFIG = "run-config"
+        const val CACHE = "cache"
+        const val EXPORT_APK = "export-apk"
         const val WAIT_LOGS = "wait-logs"
     }
 
-    private val actionByName: Map<String, McpToolAction> = actions.associateBy { it.toolName }
+    private val actionByName: Map<String, McpToolAction> = emptyMap()
 
     fun listActions(): List<McpToolAction> {
         return actionByName.values.toList()
@@ -60,6 +66,7 @@ class McpToolActionRegistry(
         val noProjectDirTools: Set<String> = setOf(
             ToolNames.LIST_PROJECTS,
             ToolNames.VERSION,
+            ToolNames.SETTINGS,
         )
 
         fun defaultActions(): List<McpToolAction> = emptyList()

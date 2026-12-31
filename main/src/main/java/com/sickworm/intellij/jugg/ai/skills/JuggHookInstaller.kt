@@ -7,6 +7,7 @@ import java.io.File
 
 /** No agent hook adapters, config writes or permission changes in this edition. */
 object JuggHookInstaller {
+    fun relocateManagedPaths(oldRoot: File, newRoot: File, userHome: File) = Unit
     fun installForClaude(userHome: File = File(System.getProperty("user.home")), logger: Logger, pythonCommand: String): HookInstallSummary =
         installForClients(setOf(InstallClient.CLAUDE), userHome, logger, pythonCommand)
 

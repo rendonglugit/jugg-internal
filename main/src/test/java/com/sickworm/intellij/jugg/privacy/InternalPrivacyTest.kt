@@ -3,11 +3,12 @@ package com.sickworm.intellij.jugg.privacy
 import com.intellij.openapi.diagnostic.Logger
 import com.sickworm.intellij.jugg.diagnostics.*
 import com.sickworm.intellij.jugg.ide.bean.JuggSettings
-import com.sickworm.intellij.jugg.project.JuggPathManager
+import com.sickworm.intellij.jugg.project.runtime.JuggPathManager
+import com.sickworm.intellij.jugg.project.runtime.RuntimeInfo
 import com.sickworm.intellij.jugg.server.*
 import com.sickworm.intellij.jugg.gradle.compile.RemoteGradleCompileClient
 import com.sickworm.intellij.jugg.ide.bean.JuggGradleCompileOptions
-import com.sickworm.intellij.jugg.project.JuggException
+import com.sickworm.intellij.jugg.JuggException
 import com.intellij.openapi.project.Project
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,7 @@ class InternalPrivacyTest {
             val bundle = IssueReportBundle("test", file, emptyList(), destination)
             assertFalse(uploader.upload(bundle, projectName = "private-project", username = "private-user").isSuccess)
             assertFalse(uploader.upload(bundle, IssueReportAutoUpload("failure", "secret", "project", "user", "1")).isSuccess)
+            assertFalse(uploader.upload(bundle, verifiedContent = byteArrayOf(1, 2, 3)).isSuccess)
         }
         assertEquals(0, calls.get())
         assertEquals("private diagnostics", file.readText())
@@ -56,7 +58,7 @@ class InternalPrivacyTest {
 
     @Test fun `remote compilation and commands fail before connecting or reading credentials`() {
         val options = mock<JuggGradleCompileOptions>()
-        val client = RemoteGradleCompileClient(mock<Project>(), logger = mock<Logger>())
+        val client = RemoteGradleCompileClient(temp.newFolder(), logger = mock<Logger>())
         assertFailsWith<JuggException> { client.login(options) }
         assertFailsWith<JuggException> { client.executeRemoteCommand(options, "private command") }
         assertFalse(client.compileAndFetchResult(false).isSuccess)
@@ -73,7 +75,7 @@ class InternalPrivacyTest {
             JuggSettings.serverUrl = "https://private.example"
             JuggSettings.serverExpireTimeMill = -1L
             val server = JuggServer("private-project", JuggPathManager(temp.newFolder()),
-                CoroutineScope(Dispatchers.IO), logger, JuggEventLocalStore(database, logger))
+                CoroutineScope(Dispatchers.IO), RuntimeInfo("ide", "test", "", ""), logger, JuggEventLocalStore(database, logger))
             var collected = false
             server.report { collected = true; detail = "secret" }.join()
             server.report(ReportEventData()).join()

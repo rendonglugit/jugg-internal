@@ -71,15 +71,15 @@
     <actions>
         <action id="jugg.OpenControlPanelAction"
                 class="com.sickworm.intellij.jugg.ide.ui.OpenJuggControlPanelAction"
-                text="Open Jugg Control Panel"
+                text="Open Jugg control panel"
                 description="Open the Jugg project control panel"
                 icon="/res/icons/run_configuration.svg">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
         <action id="jugg.RestartAppAction"
                 class="com.sickworm.intellij.jugg.ide.ui.RestartAppAction"
-                text="Restart App"
-                description="Restart App for selected devices"
+                text="Restart app"
+                description="Restart app for selected devices"
                 icon="AllIcons.Actions.Refresh"
         >
             <add-to-group group-id="RunMenu" anchor="last"/> <!-- menu -->
@@ -89,16 +89,13 @@
 
         <action id="jugg.GradleCompileAction"
                 class="com.sickworm.intellij.jugg.ide.ui.GradleCompileAction"
-                text="(Jugg) Fallback to Gradle Compile"
-                description="(Jugg) Fallback to Gradle Compile"
+                text="(Jugg) Fallback to Gradle compile"
+                description="(Jugg) Fallback to Gradle compile"
                 icon="/res/icons/fallback.svg"
         >
             <add-to-group group-id="RunMenu" anchor="last"/> <!-- menu -->
             <add-to-group group-id="ToolbarRunGroup" anchor="last"/> <!-- old ui -->
             <add-to-group group-id="MainToolbarRight" anchor="first"/> <!-- new ui -->
         </action>
-
-
-
     </actions>
 </idea-plugin>

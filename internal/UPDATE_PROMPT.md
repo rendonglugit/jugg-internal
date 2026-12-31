@@ -44,6 +44,7 @@
    - MCP HTTP listener、工具注册、直接 dispatch 及设备端 ViewHierarchy 禁止启动；Python/JVM CLI 和分发、Skills/Hooks/权限规则安装及自动更新全部禁用。
    - 插件 ID 保持 com.sickworm.jugg.internal，版本包含 internal；官方两个历史 ID 仍声明不兼容。
    - internal/build.gradle 的审计门禁、发布任务禁用、servers.json 排除及对应源码/许可打包保留。
+   - 不得重新开启编译失败自动 investigations；保留安全的 7 天历史快照清理，不跟随符号链接。
    - 上游 .github/workflows/*.yml/*.yaml 继续改名禁用，不能触发其上传/Marketplace 发布任务。
    注意：Android 应用的本地增量编译、JVMTI code swap、资源部署和 hot reload 必须保留。
    “应用 hot reload”与“插件自身远程热更新”不是同一能力，不能为了禁用后者关闭前者。

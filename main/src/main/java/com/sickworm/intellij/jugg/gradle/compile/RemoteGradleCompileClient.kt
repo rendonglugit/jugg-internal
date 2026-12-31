@@ -5,24 +5,26 @@ package com.sickworm.intellij.jugg.gradle.compile
 import com.intellij.openapi.project.Project
 import com.sickworm.intellij.jugg.ide.bean.JuggGradleCompileOptions
 import com.sickworm.intellij.jugg.logger.JuggLogger
-import com.sickworm.intellij.jugg.project.JuggException
-import com.sickworm.intellij.jugg.project.data.ModuleBuildPathInfo
+import com.sickworm.intellij.jugg.JuggException
+import com.sickworm.intellij.jugg.project.info.ModuleBuildPathInfo
 import com.sickworm.intellij.jugg.project.dependency.DependencyDiffResultSet
 import java.io.File
 
 /** Rejects remote work before reading credentials, starting SSH, or synchronizing source files. */
 class RemoteGradleCompileClient(
-    private val project: Project,
+    private val projectDir: File,
     private val isRemoteWindows: Boolean = false,
-    private val logger: com.intellij.openapi.diagnostic.Logger = JuggLogger.getInstance(project, "RemoteGradleCompileClient"),
+    private val logger: com.intellij.openapi.diagnostic.Logger,
 ) : IGradleCompileClient {
+    constructor(project: Project, isRemoteWindows: Boolean = false, logger: com.intellij.openapi.diagnostic.Logger = JuggLogger.getInstance(project, "RemoteGradleCompileClient")) : this(File(project.basePath!!), isRemoteWindows, logger)
+
     override var terminalOutputListener = IGradleCompileClient.TerminalOutputListener.DEFAULT
 
     override fun login(juggGradleCompileOptions: JuggGradleCompileOptions) {
         throw JuggException.loginToRemoteFailed(DISABLED)
     }
 
-    fun executeRemoteCommand(juggGradleCompileOptions: JuggGradleCompileOptions, command: String): Int {
+    fun executeRemoteCommand(juggGradleCompileOptions: JuggGradleCompileOptions, command: String, allowInteractiveAuth: Boolean = false, connectTimeoutMs: Int = 0): Int {
         throw JuggException.loginToRemoteFailed(DISABLED)
     }
 

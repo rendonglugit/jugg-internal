@@ -3,8 +3,8 @@ package com.sickworm.intellij.jugg.gradle.script
 import com.googlecode.d2j.node.DexFileNode
 import com.googlecode.d2j.reader.MultiDexFileReader
 import com.intellij.openapi.diagnostic.Logger
-import com.sickworm.intellij.jugg.project.JuggPathManager
-import com.sickworm.intellij.jugg.project.ProjectInfoSerializer
+import com.sickworm.intellij.jugg.project.runtime.JuggPathManager
+import com.sickworm.intellij.jugg.project.info.ProjectInfoSerializer
 import org.mockito.Mockito.mock
 import org.junit.Assume
 import org.junit.Test
@@ -18,6 +18,11 @@ import kotlin.test.assertTrue
 class ReadProjectInfoGradle9CompatTest : ReadProjectInfoGradleCompatTestBase() {
 
     override val gradleVersion = "9.2.1"
+
+    @Test
+    fun generatedScript_shouldUseSelectedVariantMinSdk() {
+        assertSelectedVariantMinSdk("android-app-agp90")
+    }
 
     @Test
     fun generatedScript_shouldRunOnGradle921AndCollectFileDependencies() {
@@ -496,7 +501,14 @@ class ReadProjectInfoGradle9CompatTest : ReadProjectInfoGradleCompatTestBase() {
             // Debug is not assembled here, which keeps this fixture free of an R8 run.
             beforeRun = { fixtureDir ->
                 val appBuildFile = File(fixtureDir, "app/build.gradle")
-                appBuildFile.writeText(appBuildFile.readText().replace("debug {}", "debug { minifyEnabled true }"))
+                appBuildFile.writeText(
+                    appBuildFile.readText()
+                        .replace("debug {}", "debug { minifyEnabled true }")
+                        .replace(
+                            "release {\n            minifyEnabled false\n        }",
+                            "release {\n            minifyEnabled false\n            signingConfig signingConfigs.debug\n        }",
+                        ),
+                )
             },
         ) { fixtureDir, gradleResult ->
             assertEquals(0, gradleResult.exitCode, gradleResult.output)
@@ -516,9 +528,19 @@ class ReadProjectInfoGradle9CompatTest : ReadProjectInfoGradleCompatTestBase() {
                 "AGP 9 variants must carry the minify flag read from the variant API.\n${gradleResult.output}",
             )
             assertEquals(
+                mapOf("debug" to "debug", "release" to "debug"),
+                app.variants.associate { it.name to it.signingConfigName },
+                "AGP 9 app variants must carry the signingConfigName resolved from DSL.\n${gradleResult.output}",
+            )
+            assertEquals(
                 mapOf("debug" to false, "release" to false),
                 library.variants.associate { it.name to it.minifyEnabled },
                 "AGP 9 library variants must carry the minify flag read from the variant API.\n${gradleResult.output}",
+            )
+            assertEquals(
+                mapOf("debug" to null, "release" to null),
+                library.variants.associate { it.name to it.signingConfigName },
+                "AGP 9 library variants should keep signingConfigName null when unset.\n${gradleResult.output}",
             )
             assertTrue(app.moduleDependencies.any { it.moduleName == library.name })
         }
@@ -552,6 +574,57 @@ class ReadProjectInfoGradle9CompatTest : ReadProjectInfoGradleCompatTestBase() {
             result.output.contains("Jugg manifestTask replace application variant"),
             "Expected manifest replacement log not found.\n${result.output}",
         )
+    }
+
+    /**
+     * Verifies Gradle 9.6.1 (Groovy 4) + AGP 9.5.3 compatibility: variant collection,
+     * androidComponents manifest injection, and preservation of nullable Boolean is* buildFeatures
+     * (Groovy 4 ignores boxed Boolean is* getters unless standard get* getters are present).
+     */
+    @Test
+    fun generatedScript_shouldPreserveBuildFeaturesAndInjectManifestOnAgp95() {
+        val result = assertInitScriptRunsOnAndroidFixture(
+            assetDir = "android-app-agp90",
+            task = ":app:processDebugManifest",
+            extraArgs = listOf("-P${PARAM_INJECT_ENABLE}=true"),
+            beforeRun = { fixtureDir ->
+                writeWrapper(fixtureDir, "9.6.1")
+                val rootBuildFile = File(fixtureDir, "build.gradle")
+                rootBuildFile.writeText(rootBuildFile.readText().replace("version '9.0.0'", "version '9.5.3'"))
+                val appBuildFile = File(fixtureDir, "app/build.gradle")
+                appBuildFile.writeText(
+                    appBuildFile.readText().replace(
+                        "testBuildType 'release'",
+                        """
+                        buildFeatures {
+                            viewBinding true
+                            dataBinding true
+                        }
+                        testBuildType 'release'
+                        """.trimIndent(),
+                    ),
+                )
+            },
+        ) { fixtureDir, gradleResult ->
+            assertEquals(0, gradleResult.exitCode, "Gradle 9.6.1 AGP 9.5.3 failed.\n${gradleResult.output}")
+            assertTrue(
+                gradleResult.output.contains("Jugg manifestTask replace application variant"),
+                "Expected manifest replacement log not found.\n${gradleResult.output}",
+            )
+            val outputFile = JuggPathManager(fixtureDir).gradleProjectInfoFile
+            val projectInfo = ProjectInfoSerializer(outputFile, mock(Logger::class.java))
+                .load(isSkipVersionCheck = true)
+            assertNotNull(projectInfo)
+            val app = projectInfo.modules.getValue("app")
+            val library = projectInfo.modules.getValue("library1")
+            assertEquals(listOf("debug", "release"), app.variants.map { it.name }.sorted())
+            assertEquals(listOf("debug", "release"), library.variants.map { it.name }.sorted())
+            assertEquals(true, app.isUseViewBinding, "Gradle 9 Groovy 4 snapshot must preserve isUseViewBinding")
+            assertEquals(true, app.isUseDataBinding, "Gradle 9 Groovy 4 snapshot must preserve isUseDataBinding")
+            assertEquals(false, app.isUseCompose, "Gradle 9 Groovy 4 snapshot must preserve isUseCompose")
+            assertNotNull(projectInfo.agpR8Classpath, "AGP 9.5.3 R8 classpath should be resolved")
+        }
+        assertEquals(0, result.exitCode, result.output)
     }
 
     /**
@@ -743,6 +816,212 @@ class ReadProjectInfoGradle9CompatTest : ReadProjectInfoGradleCompatTestBase() {
                 "Jugg stripped output must match the current AGP strip output: " +
                         "expected=${expectedBytes.size}/${expectedBytes.contentHashCode()}, " +
                         "actual=${actualBytes.size}/${actualBytes.contentHashCode()}\n${collectResult.output}",
+            )
+        } finally {
+            fixtureDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun generatedScript_shouldCollectSubprojectDependenciesUnderParallelExecutionFromAppTerminalTask() {
+        val fixtureDir = Files.createTempDirectory("jugg_gradle_fixture_9_2_1_parallel_lock").toFile()
+        try {
+            val localRepo = File(fixtureDir, "local-repo")
+            val processorJar = File(localRepo, "com/example/fake-processor/1.0.0/fake-processor-1.0.0.jar")
+            createMinimalJar(processorJar)
+            writeFile(
+                File(localRepo, "com/example/fake-processor/1.0.0/fake-processor-1.0.0.pom"),
+                """
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.example</groupId>
+                  <artifactId>fake-processor</artifactId>
+                  <version>1.0.0</version>
+                </project>
+                """.trimIndent(),
+            )
+            createMinimalJar(File(fixtureDir, "core_ui/libs/core_ui.jar"))
+            writeFile(
+                File(fixtureDir, "settings.gradle"),
+                """
+                rootProject.name = 'gradle9-parallel-lock-fixture'
+                include ':app', ':core_ui', ':core_base'
+                """.trimIndent(),
+            )
+            writeFile(
+                File(fixtureDir, "gradle.properties"),
+                "org.gradle.parallel=true\n",
+            )
+            writeFile(
+                File(fixtureDir, "build.gradle"),
+                """
+                subprojects {
+                    apply plugin: 'java-library'
+                    repositories {
+                        maven { url = uri(rootProject.file('local-repo')) }
+                    }
+                    java {
+                        sourceCompatibility = JavaVersion.VERSION_11
+                        targetCompatibility = JavaVersion.VERSION_11
+                    }
+                }
+                """.trimIndent(),
+            )
+            writeFile(File(fixtureDir, "core_base/build.gradle"), "")
+            writeFile(
+                File(fixtureDir, "core_ui/build.gradle"),
+                """
+                dependencies {
+                    implementation project(':core_base')
+                    implementation files('libs/core_ui.jar')
+                    annotationProcessor 'com.example:fake-processor:1.0.0'
+                }
+                """.trimIndent(),
+            )
+            writeFile(
+                File(fixtureDir, "app/build.gradle"),
+                """
+                dependencies {
+                    implementation project(':core_ui')
+                }
+                tasks.register('demoAppTask') {
+                    doLast {
+                        println 'demo-app-done'
+                    }
+                }
+                """.trimIndent(),
+            )
+            writeWrapper(fixtureDir, gradleVersion)
+            val initScript = copyGeneratedInitScript(fixtureDir)
+
+            val result = runGradle(
+                fixtureDir,
+                ":app:demoAppTask",
+                "-I", initScript.absolutePath,
+                "--parallel",
+                "--console=plain",
+                "--no-daemon",
+            )
+
+            assertEquals(0, result.exitCode, "Gradle $gradleVersion parallel build failed.\n${result.output}")
+            assertFalse(
+                result.output.contains("without an exclusive lock"),
+                "readProjectInfo must not resolve subproject configurations without an exclusive lock.\n${result.output}",
+            )
+            assertFalse(
+                result.output.contains("Jugg: WARNING:"),
+                "Parallel subproject dependency collection must complete without partial failure warnings.\n${result.output}",
+            )
+            val outputFile = JuggPathManager(fixtureDir).gradleProjectInfoFile
+            val projectInfo = ProjectInfoSerializer(outputFile, mock(Logger::class.java)).load(isSkipVersionCheck = true)
+            assertNotNull(projectInfo, result.output)
+            val coreUi = projectInfo.modules.getValue("core_ui")
+            assertTrue(
+                coreUi.moduleDependencies.any { it.moduleName == "core_base" },
+                "core_ui must retain module dependency core_base: ${coreUi.moduleDependencies}\n${result.output}",
+            )
+            assertTrue(
+                coreUi.libraryDependencies.any { it.file.name == "core_ui.jar" },
+                "core_ui must retain library dependency core_ui.jar: ${coreUi.libraryDependencies}\n${result.output}",
+            )
+            assertTrue(
+                coreUi.annotationProcessorDependencies.any { it.file.name == "fake-processor-1.0.0.jar" },
+                "core_ui must retain annotationProcessor dependency: ${coreUi.annotationProcessorDependencies}\n${result.output}",
+            )
+            assertTrue(
+                coreUi.runtimeLibraryDependencies.any { it.file.name == "core_ui.jar" },
+                "core_ui must retain runtime library dependency: ${coreUi.runtimeLibraryDependencies}\n${result.output}",
+            )
+        } finally {
+            fixtureDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun generatedScript_shouldRetainCompileDependenciesWhenAnnotationProcessorResolutionFails() {
+        val fixtureDir = Files.createTempDirectory("jugg_gradle_fixture_9_2_1_ap_isolation").toFile()
+        try {
+            createMinimalJar(File(fixtureDir, "core_ui/libs/core_ui.jar"))
+            writeFile(
+                File(fixtureDir, "settings.gradle"),
+                """
+                rootProject.name = 'gradle9-ap-isolation-fixture'
+                include ':app', ':core_ui', ':core_base'
+                """.trimIndent(),
+            )
+            writeFile(
+                File(fixtureDir, "build.gradle"),
+                """
+                subprojects {
+                    apply plugin: 'java-library'
+                    java {
+                        sourceCompatibility = JavaVersion.VERSION_11
+                        targetCompatibility = JavaVersion.VERSION_11
+                    }
+                }
+                """.trimIndent(),
+            )
+            writeFile(File(fixtureDir, "core_base/build.gradle"), "")
+            writeFile(
+                File(fixtureDir, "core_ui/build.gradle"),
+                """
+                dependencies {
+                    implementation project(':core_base')
+                    implementation files('libs/core_ui.jar')
+                    annotationProcessor files('libs/core_ui.jar')
+                }
+                configurations.named('annotationProcessor') {
+                    incoming.beforeResolve {
+                        throw new GradleException('simulated annotationProcessor resolution failure')
+                    }
+                }
+                """.trimIndent(),
+            )
+            writeFile(
+                File(fixtureDir, "app/build.gradle"),
+                """
+                dependencies {
+                    implementation project(':core_ui')
+                }
+                tasks.register('demoAppTask') {
+                    doLast {
+                        println 'demo-app-done'
+                    }
+                }
+                """.trimIndent(),
+            )
+            writeWrapper(fixtureDir, gradleVersion)
+            val initScript = copyGeneratedInitScript(fixtureDir)
+
+            val result = runGradle(
+                fixtureDir,
+                ":app:demoAppTask",
+                "-I", initScript.absolutePath,
+                "--console=plain",
+                "--no-daemon",
+            )
+
+            assertEquals(0, result.exitCode, "Gradle $gradleVersion build failed.\n${result.output}")
+            val outputFile = JuggPathManager(fixtureDir).gradleProjectInfoFile
+            val projectInfo = ProjectInfoSerializer(outputFile, mock(Logger::class.java)).load(isSkipVersionCheck = true)
+            assertNotNull(projectInfo, result.output)
+            val coreUi = projectInfo.modules.getValue("core_ui")
+            assertTrue(
+                coreUi.moduleDependencies.any { it.moduleName == "core_base" },
+                "core_ui must retain module dependency core_base even if annotationProcessor fails: ${coreUi.moduleDependencies}\n${result.output}",
+            )
+            assertTrue(
+                coreUi.libraryDependencies.any { it.file.name == "core_ui.jar" },
+                "core_ui must retain library dependency core_ui.jar even if annotationProcessor fails: ${coreUi.libraryDependencies}\n${result.output}",
+            )
+            assertTrue(
+                coreUi.runtimeLibraryDependencies.any { it.file.name == "core_ui.jar" },
+                "core_ui must retain runtime library dependency even if annotationProcessor fails: ${coreUi.runtimeLibraryDependencies}\n${result.output}",
+            )
+            assertTrue(
+                result.output.contains("Jugg: WARNING: get annotationProcessor dependencies for core_ui failed:") &&
+                    result.output.contains("Jugg: WARNING: project info collection completed with 1 partial failure(s): core_ui:annotationProcessor dependencies"),
+                "Partial failure should emit both per-section and summary diagnostic warnings.\n${result.output}",
             )
         } finally {
             fixtureDir.deleteRecursively()

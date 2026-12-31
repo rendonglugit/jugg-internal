@@ -4,10 +4,10 @@ import com.intellij.openapi.diagnostic.Logger
 import com.sickworm.intellij.jugg.compiler.CompileStatusHolder
 import com.sickworm.intellij.jugg.compiler.CompileTask
 import com.sickworm.intellij.jugg.compiler.isWindows
-import com.sickworm.intellij.jugg.project.data.ExternalBuildInfo
-import com.sickworm.intellij.jugg.project.data.ExternalBuildInfoRequestItem
-import com.sickworm.intellij.jugg.project.data.ExternalBuildInputFilterRule
-import com.sickworm.intellij.jugg.project.data.ExternalBuildType
+import com.sickworm.intellij.jugg.project.info.ExternalBuildInfo
+import com.sickworm.intellij.jugg.project.info.ExternalBuildInfoRequestItem
+import com.sickworm.intellij.jugg.project.info.ExternalBuildInputFilterRule
+import com.sickworm.intellij.jugg.project.info.ExternalBuildType
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -239,6 +239,57 @@ class ExternalBuildTaskRunnerTest {
         assertTrue(result.isSuccess)
         // Missing strip output must stay null so the C++ path fails instead of deploying unstripped output.
         assertNull(result.updates.single().strippedNativeOutput)
+    }
+
+    @Test
+    fun `disables configuration cache for collector run when enabled in GRADLE_USER_HOME`() {
+        val projectDir = temporaryFolder.newFolder("cc-external-project")
+        val moduleRoot = File(projectDir, "app").apply { mkdirs() }
+        val gradleUserHome = temporaryFolder.newFolder("cc-gradle-user-home")
+        File(gradleUserHome, "gradle.properties").writeText("org.gradle.configuration-cache=true\n")
+        val initScript = File(projectDir, "readProjectInfo.gradle.kts").apply { writeText("") }
+        val capturedArgsFile = File(projectDir, "captured_args.txt")
+        File(projectDir, "gradlew").apply {
+            writeText("""
+                #!/bin/bash
+                printf '%s\n' "${'$'}@" > "${capturedArgsFile.absolutePath}"
+                for argument in "${'$'}@"; do
+                    case "${'$'}argument" in
+                        -Pjugg.externalBuildOutput=*) output="${'$'}{argument#*=}" ;;
+                        -Pjugg.externalBuildInvocation=*) invocation="${'$'}{argument#*=}" ;;
+                    esac
+                done
+                mkdir -p "${'$'}output"
+                cat > "${'$'}output/result.json" <<JSON
+                {"invocationId":"${'$'}invocation","updates":[{"moduleName":"app","moduleRootDir":"${moduleRoot.path}","buildVariant":"debug","previousTaskPath":":app:mergeDebugNativeLibs","externalBuildInfo":{"type":"Cpp","inputDirs":[{"directory":"${moduleRoot.path}","filterRules":["CppSource"]}],"taskPath":":app:mergeDebugNativeLibs","nativeOutput":"${moduleRoot.path}","configFiles":[],"excludedDirs":[]}}]}
+                JSON
+            """.trimIndent())
+            setExecutable(true)
+        }
+        val request = ExternalBuildInfoRequestItem(
+            moduleName = "app",
+            moduleRootDir = moduleRoot,
+            buildVariant = "debug",
+            taskPath = ":app:mergeDebugNativeLibs",
+            type = ExternalBuildType.Cpp,
+        )
+
+        val result = ExternalBuildTaskRunner(CapturingLogger()).run(
+            compileCommand = "./gradlew :app:assembleDebug",
+            requests = listOf(request),
+            compileEnv = listOf("GRADLE_USER_HOME=${gradleUserHome.absolutePath}"),
+            projectDir = projectDir,
+            metadataRoot = File(projectDir, "metadata"),
+            initScript = initScript,
+            task = CompileTask(emptyList(), File(projectDir, "output"), CompileStatusHolder.DEFAULT),
+        )
+
+        assertTrue(result.isSuccess)
+        val passedArgs = capturedArgsFile.readLines()
+        assertTrue(
+            passedArgs.contains("-Dorg.gradle.configuration-cache=false"),
+            "Expected -Dorg.gradle.configuration-cache=false in args: $passedArgs",
+        )
     }
 
     /** Writes a stub Gradle build that reports one collector result for the requested C++ target. */

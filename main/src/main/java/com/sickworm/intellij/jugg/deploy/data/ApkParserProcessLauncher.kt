@@ -5,7 +5,7 @@ import com.google.gson.reflect.TypeToken
 import com.intellij.openapi.diagnostic.Logger
 import com.sickworm.intellij.jugg.apk.ApkFileUnit
 import com.sickworm.intellij.jugg.platform.PlatformApi
-import com.sickworm.intellij.jugg.project.JuggException
+import com.sickworm.intellij.jugg.JuggException
 import io.github.classgraph.ClassGraph
 import java.io.BufferedReader
 import java.io.File
@@ -53,8 +53,8 @@ class ApkParserProcessLauncher(
         val outputFile = File.createTempFile("apk_parse_result_", ".json")
 
         try {
-            logger.info("Starting isolated process to parse APK files...")
-            logger.info("APK files: ${apkFiles.map { it.apkFile.name }}")
+            logger.debug("Starting isolated process to parse APK files...")
+            logger.debug("APK files: ${apkFiles.map { it.apkFile.name }}")
 
             // Serialize input parameters
             val apkFilesJson = serializeApkFiles(apkFiles)
@@ -100,7 +100,7 @@ class ApkParserProcessLauncher(
             }
 
             val exitCode = process.exitValue()
-            logger.info("Process exited with code: $exitCode")
+            logger.debug("Process exited with code: $exitCode")
 
             if (exitCode != 0) {
                 val errorContent = if (outputFile.exists()) outputFile.readText() else "No output file"

@@ -7,9 +7,11 @@ import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.sickworm.intellij.jugg.diagnostics.IssueReportDestination
 import com.sickworm.intellij.jugg.logger.JuggLogger
-import com.sickworm.intellij.jugg.project.JuggGlobalPathManager
-import com.sickworm.intellij.jugg.project.JuggPathManager
-import com.sickworm.intellij.jugg.project.PluginInfoReader
+import com.sickworm.intellij.jugg.project.runtime.JuggGlobalPathManager
+import com.sickworm.intellij.jugg.project.runtime.JuggPathManager
+import com.sickworm.intellij.jugg.runtime.PluginInfoReader
+import com.sickworm.intellij.jugg.project.runtime.RuntimeInfo
+import com.sickworm.intellij.jugg.compiler.ui.RunResult
 import com.sickworm.intellij.jugg.server.protocols.HotUpdateData
 import com.sickworm.intellij.jugg.server.protocols.ServerRule
 import com.sickworm.intellij.jugg.server.protocols.VersionData
@@ -23,16 +25,17 @@ class JuggServer(
     val projectName: String,
     private val pathManager: JuggPathManager,
     private val coroutineScope: CoroutineScope,
+    private val runtimeInfo: RuntimeInfo,
     private val loggerArg: Logger,
     private val eventLocalStore: JuggEventLocalStore = JuggEventLocalStore(
         JuggGlobalPathManager.actionDbFile, loggerArg,
     ),
 ) : CoroutineScope by coroutineScope {
-    constructor(project: Project, pathManager: JuggPathManager, coroutineScope: CoroutineScope)
-            : this(project.name, pathManager, coroutineScope, JuggLogger.getInstance(project, "JuggServer"))
+    constructor(projectName: String, pathManager: JuggPathManager, coroutineScope: CoroutineScope, logger: Logger)
+        : this(projectName, pathManager, coroutineScope, RuntimeInfo("ide", PluginInfoReader.getPluginVersion(), "", ""), logger)
 
     val username: String = ""
-    val version: String = PluginInfoReader.getPluginVersion()
+    val version: String = runtimeInfo.runtimeVersion
     val hasAvailableServer: Boolean get() = false
     val availableServerUrl: String? get() = null
     val issueReportDestination: IssueReportDestination get() = IssueReportDestination.Public
@@ -43,7 +46,10 @@ class JuggServer(
     fun report(fill: ReportEventData.() -> Unit): Job = Job().apply { complete() }
     fun report(data: ReportEventData): Job = Job().apply { complete() }
     fun updateServer(servers: List<ServerRule>?) = Unit
-    fun setCustomServer() = Unit
+    fun setCustomServer(serverUrl: String? = null) = Unit
+    val customServerUrl: String get() = ""
+    fun initialize() = Unit
+    fun reportRunFailure(result: RunResult, isEligible: Boolean, autoUploadFailureLogs: Boolean, autoUploadFailureLogsExcludeRegex: String?, projectModuleCount: Int) = Unit
     fun uploadFailureLogs(failedReason: String, errorDetail: String?, projectModuleCount: Int): Job =
         Job().apply { complete() }
     fun checkHotUpdate(isPositiveCheckout: Boolean): HotUpdateData? = null

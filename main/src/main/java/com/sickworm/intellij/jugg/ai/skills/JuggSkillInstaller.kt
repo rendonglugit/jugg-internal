@@ -7,6 +7,7 @@ import java.io.File
 
 /** No installer, agent discovery, file writes, or CLI resources in this edition. */
 object JuggSkillInstaller {
+    fun relocateWindowsCliPath(root: File, userHome: File) = Unit
     const val HOOK_BLOCK_DISABLED_FLAG_FILE_NAME = "DISABLE_BLOCK"
 
     fun install(projectDir: File, selectedClients: Set<InstallClient>, logger: Logger): InstallSummary =
@@ -31,6 +32,7 @@ enum class InstallClient(val cliName: String) {
     GEMINI("gemini"),
     CODEBUDDY("codebuddy"),
     CURSOR("cursor"),
+    AGENTS("agents"),
 }
 
 /** Holds the full selection from the install dialog. */

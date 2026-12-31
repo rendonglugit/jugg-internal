@@ -3,8 +3,11 @@ package com.sickworm.intellij.jugg.privacy
 import com.sickworm.intellij.jugg.ai.mcp.IMcpRuntime
 import com.sickworm.intellij.jugg.ai.mcp.McpLocalServer
 import com.sickworm.intellij.jugg.ai.mcp.McpToolStatus
-import com.sickworm.intellij.jugg.ai.mcp.actions.RequestRemoteSshInfoMcpToolAction
+import com.sickworm.intellij.jugg.ai.mcp.McpToolInvoker
+import com.sickworm.intellij.jugg.ai.mcp.McpJsonRpcRequest
 import com.sickworm.intellij.jugg.ai.mcp.actions.McpToolActionRegistry
+import com.sickworm.intellij.jugg.ai.mcp.actions.PrepareIssueReportMcpToolAction
+import com.sickworm.intellij.jugg.ai.mcp.actions.UploadIssueReportMcpToolAction
 import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.*
 import org.junit.Test
@@ -25,11 +28,20 @@ class InternalMcpPrivacyTest {
         assertTrue(McpToolActionRegistry.defaultActions().isEmpty())
     }
 
-    @Test fun `legacy SSH tool never reads runtime or discloses credentials`() {
+    @Test fun `diagnostic actions fail before touching runtime`() {
         val runtime = mock<IMcpRuntime>()
-        val result = RequestRemoteSshInfoMcpToolAction().execute(mapOf("reason" to "test"), runtime)
-        assertEquals(McpToolStatus.ERROR, result.status)
-        assertEquals(emptyMap<String, Any>(), result.data)
+        assertEquals(McpToolStatus.ERROR, PrepareIssueReportMcpToolAction().execute(emptyMap(), runtime).status)
+        assertEquals(McpToolStatus.ERROR, UploadIssueReportMcpToolAction().execute(emptyMap(), runtime).status)
+        Mockito.verifyNoInteractions(runtime)
+    }
+
+    @Test fun `direct requests cannot invoke remote commands or inspect credentials`() {
+        val runtime = mock<IMcpRuntime>()
+        val invoker = McpToolInvoker("/synthetic", runtime)
+        for (name in listOf("ssh-info", "remote-command", "export-apk", "report-issue", "devices")) {
+            val response = invoker.invokeMcp(McpJsonRpcRequest(id = 1, method = "tools/call", params = mapOf("name" to name)))
+            assertNotNull(response.result)
+        }
         Mockito.verifyNoInteractions(runtime)
     }
 }

@@ -1,6 +1,7 @@
 import contextlib
 import io
 import tempfile
+import tarfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -58,6 +59,9 @@ class InternalMaintenanceTest(unittest.TestCase):
             ("jugg/docs/skills/docs-skills.zip", b"payload"),
             ("jugg/lib/okhttp-4.12.0.jar", b"library"),
             ("jugg/lib/jsch-0.2.16.jar", b"library"),
+            ("jugg/standalone/jugg-standalone-test.zip", b"payload"),
+            ("jugg/tools/darwin/sshpass-aarch64-15", b"helper"),
+            ("jugg/tools/windows/rsync/askpass.exe", b"helper"),
         ):
             with tempfile.TemporaryDirectory() as directory:
                 artifact = Path(directory) / "plugin.zip"
@@ -65,6 +69,30 @@ class InternalMaintenanceTest(unittest.TestCase):
                     archive.writestr(entry, data)
                 with self.assertRaises(SystemExit):
                     manage.verify_zip(artifact)
+
+    def test_source_archive_preserves_internal_symlinks_and_rejects_external(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "repo"
+            root.mkdir()
+            target = root / "target.txt"
+            target.write_text("tracked contents")
+            link = root / "link.txt"
+            try:
+                link.symlink_to("target.txt")
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks not available")
+            archive = Path(directory) / "archive.tar.gz"
+            with patch.object(manage, "ROOT", root), patch.object(manage, "git", return_value="target.txt\0link.txt"):
+                manage.source_archive(archive)
+                with tarfile.open(archive) as tar:
+                    self.assertTrue(tar.getmember("link.txt").issym())
+                    self.assertEqual("target.txt", tar.getmember("link.txt").linkname)
+                link.unlink()
+                outside = Path(directory) / "private.txt"
+                outside.write_text("outside")
+                link.symlink_to("../private.txt")
+                with self.assertRaises(SystemExit):
+                    manage.source_archive(archive)
 
     def test_zip_guard_rejects_backend_config_and_outbound_transport(self):
         for forbidden in ("jugg/config/servers.json", "jugg/lib/main.jar"):

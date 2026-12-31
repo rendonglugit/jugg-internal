@@ -1,6 +1,6 @@
 package com.sickworm.intellij.jugg.manager
 
-import com.android.ddmlib.IDevice
+import com.sickworm.intellij.jugg.deploy.api.IDevice
 import com.android.tools.deploy.proto.Deploy
 import com.android.tools.deployer.AdbClient
 import com.android.tools.idea.log.LogWrapper
@@ -10,6 +10,7 @@ import com.intellij.openapi.module.ModuleManager
 import com.sickworm.intellij.jugg.JuggManager
 import com.sickworm.intellij.jugg.apk.ApkInfo
 import com.sickworm.intellij.jugg.compiler.CompileOutput
+import com.sickworm.intellij.jugg.compiler.ICompileContext
 import com.sickworm.intellij.jugg.compiler.MockitoFixer
 import com.sickworm.intellij.jugg.compiler.custom.CustomCompilerManager
 import com.sickworm.intellij.jugg.deploy.AdbCmdHelper
@@ -18,19 +19,21 @@ import com.sickworm.intellij.jugg.deploy.DeployHistoryManager
 import com.sickworm.intellij.jugg.deploy.DeployStateManager
 import com.sickworm.intellij.jugg.deploy.IDeployHistoryManager
 import com.sickworm.intellij.jugg.deploy.IDeployTargetManager
-import com.sickworm.intellij.jugg.deploy.IIdeDeployStateHelper
-import com.sickworm.intellij.jugg.deploy.JuggDeployState
+import com.sickworm.intellij.jugg.deploy.IDeviceAdb
+import com.sickworm.intellij.jugg.deploy.IHostDeployStateResolver
 import com.sickworm.intellij.jugg.deploy.JuggRunningTaskStatusManager
-import com.sickworm.intellij.jugg.deploy.instrument.AndroidTestRunSpec
+import com.sickworm.intellij.jugg.deploy.cache.JuggDeploymentCacheStore
+import com.sickworm.intellij.jugg.deploy.IdeaDeviceAdb
 import com.sickworm.intellij.jugg.deploy.run.AsDeployerCompat
-import com.sickworm.intellij.jugg.deploy.run.DeployOptions
 import com.sickworm.intellij.jugg.deploy.run.IdeDeployState
 import com.sickworm.intellij.jugg.deploy.run.JuggDeployerHelper
+import com.sickworm.intellij.jugg.deploy.run.JuggDeploymentService
+import com.sickworm.intellij.jugg.deploy.run.LegacyDeviceAdapter
+import com.sickworm.intellij.jugg.deploy.run.TestDeployEnvironment
 import com.sickworm.intellij.jugg.ide.JuggRunConfigurationOptions
 import com.sickworm.intellij.jugg.ide.logic.toCompileOptions
 import com.sickworm.intellij.jugg.logger.JuggLogger
 import com.sickworm.intellij.jugg.mock.AdbDeviceHelper
-import com.sickworm.intellij.jugg.mock.AssembleAndroidProjectOnce
 import com.sickworm.intellij.jugg.mock.JuggMockProject
 import com.sickworm.intellij.jugg.mock.MockAndroidProfilerDownloader
 import com.sickworm.intellij.jugg.mock.MockFileChangesDetector
@@ -38,14 +41,18 @@ import com.sickworm.intellij.jugg.mock.androidApkPackage
 import com.sickworm.intellij.jugg.mock.context
 import com.sickworm.intellij.jugg.mock.logger
 import com.sickworm.intellij.jugg.mock.projectInfo
-import com.sickworm.intellij.jugg.project.CompileContextManager
-import com.sickworm.intellij.jugg.project.FileChangesHandler
-import com.sickworm.intellij.jugg.project.JuggPathManager
-import com.sickworm.intellij.jugg.project.TaskRunnerManager
+import com.sickworm.intellij.jugg.compiler.context.CompileContextManager
+import com.sickworm.intellij.jugg.compiler.context.CompileEnvironmentSource
+import com.sickworm.intellij.jugg.compiler.context.IdeaProjectModelSource
+import com.sickworm.intellij.jugg.project.change.FileChangesHandler
+import com.sickworm.intellij.jugg.project.runtime.JuggPathManager
+import com.sickworm.intellij.jugg.project.runtime.RuntimeInfo
+import com.sickworm.intellij.jugg.project.runtime.TaskRunnerManager
 import com.sickworm.intellij.jugg.project.dependency.GradleProjectInfoLocalFetchManager
 import com.sickworm.intellij.jugg.project.dependency.IDependencyChangeManager
 import com.sickworm.intellij.jugg.project.dependency.create
 import com.sickworm.intellij.jugg.server.JuggServer
+import com.sickworm.intellij.jugg.runtime.HostTaskExecutor
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -63,8 +70,6 @@ class MockJugg(
     val projectDir: File = projectInfo.projectRoot,
     private val compileCommand: String = "./gradlew :app:assembleDebug",
     private val isIdeSynced: Boolean = false,
-    private val outputApkName: String = projectInfo.apkPath,
-    private val baselineCompileCommand: List<String>? = null,
 ) {
 
     lateinit var project: JuggMockProject
@@ -87,8 +92,8 @@ class MockJugg(
     private val adbDeviceHelper = AdbDeviceHelper()
     private var currentApkInfos = projectInfo.apkInfos
 
-    private val ideDeployStateHelper = object : IIdeDeployStateHelper {
-        override fun getIdeDeployState(device: IDevice?, packageName: String?): IdeDeployState {
+    private val ideDeployStateHelper = object : IHostDeployStateResolver {
+        override fun resolve(device: IDevice?, packageName: String?): IdeDeployState {
             return if (adbDeviceHelper.hasLaunchedApp(packageName!!)) {
                 IdeDeployState.ok
             } else {
@@ -128,9 +133,6 @@ class MockJugg(
 
     init {
         adbDeviceHelper.init()
-        baselineCompileCommand?.let {
-            AssembleAndroidProjectOnce.ensure(compileCommand = it, forceAssemble = true)
-        }
         renewComponents()
         renewManager()
         juggManager.updateDeployState()
@@ -188,112 +190,8 @@ class MockJugg(
         return arch
     }
 
-    /**
-     * Deploy changes to device connected by adb.
-     */
-    fun deploy() {
-        deploy(null, enableAndroidTest = false)
-    }
-
-    fun deployAndroidTest(spec: AndroidTestRunSpec) {
-        deploy(spec, enableAndroidTest = true)
-    }
-
-    fun deployAppWithAndroidTestEnabled() {
-        deploy(null, enableAndroidTest = true)
-    }
-
-    /**
-     * Deploy the currently compiled incremental artifacts, then run an androidTest spec.
-     */
-    fun deployCompiledAndroidTest(spec: AndroidTestRunSpec) {
-        val devices = deployTargetManager.getSelectedDevices()
-        assertEquals(1, devices.size, "androidTest deploy expects exactly one device")
-        val result = juggDeployerHelper.deploy(
-            DeployOptions(
-                device = devices.first(),
-                isLastDevice = true,
-                androidTestRunSpec = spec,
-            )
-        )
-        assertTrue(result.isSuccess, result.failedReason ?: "androidTest incremental deploy failed")
-        juggManager.updateDeployState()
-    }
-
-    /** Deploy the currently compiled app artifacts without starting another compile round. */
-    fun deployCompiledApp() {
-        val devices = deployTargetManager.getSelectedDevices()
-        assertEquals(1, devices.size, "app deploy expects exactly one device")
-        deployHistoryManager.beforeIncrementalCompile(deployFileManager.getUndeployedFiles())
-        val result = juggDeployerHelper.deploy(DeployOptions(device = devices.first(), isLastDevice = true))
-        assertTrue(result.isSuccess, result.failedReason ?: "app incremental deploy failed")
-        waitingLaunchAppAndCheck()
-        juggManager.updateDeployState()
-    }
-
-    private fun deploy(androidTestRunSpec: AndroidTestRunSpec?, enableAndroidTest: Boolean) {
-        // In this state, Jugg will wait app launched, so we need to update state asynchronously
-        val shouldUpdateStateAsync = deployStateManager.deployState.state == JuggDeployState.State.READY_INCREMENTAL_COMPILE
-        if (shouldUpdateStateAsync) {
-            Thread {
-                adbDeviceHelper.waitingForDeviceOfLaunchedApp(projectInfo.packageName)
-                juggManager.updateDeployState()
-            }.start()
-        }
-
-        juggManager.runTask(createRunOptions(enableAndroidTest), null, null, androidTestRunSpec)
-        if (androidTestRunSpec == null) {
-            waitingLaunchAppAndCheck()
-        }
-        juggManager.updateDeployState()
-    }
-
-    /** Cached device-to-host clock offset in seconds (deviceTime - hostTime). */
-    private val deviceTimeOffset: Long by lazy {
-        try {
-            val process = ProcessBuilder(adbCommand("shell", "date", "+%s")).start()
-            val deviceTime = String(process.inputStream.readBytes()).trim().toLong()
-            process.waitFor()
-            deviceTime - System.currentTimeMillis() / 1000
-        } catch (_: Exception) {
-            0L
-        }
-    }
-
-    fun readLogcatSince(timestamp: Long, vararg filters: String): String {
-        val correctedTimestamp = timestamp + deviceTimeOffset
-        val filterArgs = filters.flatMap { listOf("-s", it) }.toTypedArray()
-        val process = ProcessBuilder(adbCommand(
-            "logcat", "-d", "-v", "epoch", "-T", correctedTimestamp.toString(), *filterArgs,
-        )).start()
-        val output = String(process.inputStream.readBytes())
-        val error = String(process.errorStream.readBytes())
-        process.waitFor()
-        return output + error
-    }
-
-    fun adbCommand(vararg arguments: String): List<String> {
-        val serial = adbDeviceHelper.getSelectedDeviceList().singleOrNull()?.serialNumber
-        return buildList {
-            add("adb")
-            if (serial != null) {
-                add("-s")
-                add(serial)
-            }
-            addAll(arguments)
-        }
-    }
-
     fun readLatestProjectLog(): String {
         return File(pathManager.logDir, "compile_latest.log").takeIf { it.exists() }?.readText().orEmpty()
-    }
-
-    fun readProjectLogsSince(timestamp: Long): String {
-        return pathManager.logDir.listFiles().orEmpty()
-            .filter { it.name.startsWith("compile_") && !it.name.startsWith("compile_latest") }
-            .filter { it.lastModified() >= timestamp }
-            .sortedBy { it.lastModified() }
-            .joinToString("\n") { it.readText() }
     }
 
     /**
@@ -304,7 +202,7 @@ class MockJugg(
         renewManager()
         juggManager.initIncrementalCompileAfterFullBuild(
             System.currentTimeMillis(),
-            createRunOptions(enableAndroidTest = false).toCompileOptions(pathManager),
+            createRunOptions().toCompileOptions(pathManager),
         )
         juggManager.updateDeployState()
     }
@@ -335,11 +233,10 @@ class MockJugg(
         juggManager.compileChanges()
     }
 
-    private fun createRunOptions(enableAndroidTest: Boolean): JuggRunConfigurationOptions {
+    private fun createRunOptions(): JuggRunConfigurationOptions {
         return JuggRunConfigurationOptions().also {
             it.compileCommand = compileCommand
-            it.outputApkName = outputApkName
-            it.enableAndroidTest = enableAndroidTest
+            it.outputApkName = projectInfo.apkPath
         }
     }
 
@@ -363,12 +260,14 @@ class MockJugg(
             }
 
             override fun getSelectedDevices(): List<IDevice> {
-                return adbDeviceHelper.getSelectedDeviceList()
+                return adbDeviceHelper.getSelectedDeviceList().map(::LegacyDeviceAdapter)
             }
 
             override fun getConnectedDevices(): List<IDevice> {
-                return adbDeviceHelper.getDeviceList()
+                return adbDeviceHelper.getDeviceList().map(::LegacyDeviceAdapter)
             }
+
+            override fun createDeviceAdb(device: IDevice): IDeviceAdb = throw UnsupportedOperationException()
 
             override fun startApp(device: IDevice): Boolean {
                 AdbCmdHelper(device, logger).startDefaultApp(projectInfo.packageName, currentApkInfos)
@@ -398,13 +297,32 @@ class MockJugg(
         fileChangesDetector = MockFileChangesDetector()
 
         deployHistoryManager = DeployHistoryManager(pathManager, fileChangesHandler, logger)
-        deployStateManager = DeployStateManager(project, deployTargetManager, deployHistoryManager, ideDeployStateHelper)
+        deployStateManager = DeployStateManager(
+            deployTargetManager,
+            deployHistoryManager,
+            ideDeployStateHelper,
+            logger,
+        )
         dependencyChangeManager = IDependencyChangeManager.create(logger)
 
-        val juggServer = JuggServer(project, JuggPathManager(File(project.basePath)), coroutineScope)
+        val juggServer = JuggServer(project.name, JuggPathManager(File(project.basePath)), coroutineScope, RuntimeInfo("idea", "test", "test", "test"), logger)
         customCompilerManager = CustomCompilerManager(pathManager.projectDir, pathManager.customCompilerDir, juggServer, logger)
-        taskRunnerManager = TaskRunnerManager(project, logger, deployStateManager, juggServer, coroutineScope)
+        taskRunnerManager = TaskRunnerManager(
+            logger,
+            deployStateManager,
+            juggServer,
+            HostTaskExecutor(project),
+            pathManager,
+            "idea",
+            "test",
+            coroutineScope,
+        )
         deployFileManager = DeployFileManager(pathManager, taskRunnerManager, logger)
+        val deploymentService = JuggDeploymentService(
+            pathManager,
+            JuggDeploymentCacheStore(pathManager.deploymentCacheDbFile, taskRunnerManager),
+            AsDeployerCompat,
+        )
 
         if (isMockCompileContextManager) {
             compileContextManager = mock(CompileContextManager::class.java)
@@ -412,36 +330,72 @@ class MockJugg(
         } else {
             val compileModuleManager = mock(ModuleManager::class.java)
             doReturn(emptyArray<com.intellij.openapi.module.Module>()).`when`(compileModuleManager).modules
-            compileContextManager = CompileContextManager(project, pathManager, deployFileManager, deployHistoryManager,
-                moduleManager = compileModuleManager, customCompilerManager = customCompilerManager)
+            val projectModelSource = IdeaProjectModelSource(
+                project,
+                pathManager,
+                moduleManager = compileModuleManager,
+                logger = JuggLogger.getInstance(project, "IdeaProjectModelSource"),
+            )
+            compileContextManager = CompileContextManager(
+                pathManager = pathManager,
+                projectModelSource = projectModelSource,
+                deployFileManager = deployFileManager,
+                deployHistoryManager = deployHistoryManager,
+                customCompilerManager = customCompilerManager,
+                compileEnvironmentSource = CompileEnvironmentSource(
+                    context.androidHome,
+                    buildTestCompileEnv(context.androidHome),
+                ),
+                scene = ICompileContext.Scene.IDE,
+                logger = JuggLogger.getInstance(project, "CompileContextManager"),
+            )
         }
 
-        juggDeployerHelper = JuggDeployerHelper(
-            project,
-            deployTargetManager,
-            deployFileManager,
-            deployHistoryManager,
-            deployStateManager,
-            dependencyChangeManager,
-            JuggRunningTaskStatusManager(),
-            compileContextManager,
-            juggServer,
-            taskRunnerManager,
-            logger,
-        ) {
+        val installersRoot = run {
             val downloader = MockAndroidProfilerDownloader()
-            val (costTime, isInPlace) = measureTimeMillisWithResult {
-                downloader.makeSureComponentIsInPlace()
-            }
+            val (costTime, isInPlace) = measureTimeMillisWithResult { downloader.makeSureComponentIsInPlace() }
             println("makeSureComponentIsInPlace cost ${costTime}ms")
             assertTrue(isInPlace)
-
             downloader.installerFilePath.absolutePath
         }
+        juggDeployerHelper = JuggDeployerHelper(
+            deployTargetManager = deployTargetManager,
+            deployFileManager = deployFileManager,
+            deployHistoryManager = deployHistoryManager,
+            deployStateManager = deployStateManager,
+            dependencyChangeManager = dependencyChangeManager,
+            juggRunningTaskStatusManager = JuggRunningTaskStatusManager(),
+            compileContextManager = compileContextManager,
+            juggServer = juggServer,
+            taskRunnerManager = taskRunnerManager,
+            logger = logger,
+            deploymentService = deploymentService,
+            environment = TestDeployEnvironment(
+                AsDeployerCompat, installersRoot = installersRoot,
+                adbFactory = { device, deployLogger -> IdeaDeviceAdb(device, deployLogger) },
+            ),
+        )
 
-        gradleProjectInfoLocalFetchManager = GradleProjectInfoLocalFetchManager(project, pathManager, compileContextManager, taskRunnerManager, dependencyChangeManager, deployHistoryManager, logger)
+        gradleProjectInfoLocalFetchManager = GradleProjectInfoLocalFetchManager(
+            pathManager,
+            compileContextManager,
+            taskRunnerManager,
+            dependencyChangeManager,
+            deployHistoryManager,
+            CompileEnvironmentSource(context.androidHome, buildTestCompileEnv(context.androidHome)),
+            logger,
+        )
 
         JuggLogger.listenProjectLog(project, logger)
+    }
+
+    private fun buildTestCompileEnv(androidHome: File): List<String> {
+        val env = LinkedHashMap(System.getenv())
+        if (env["JAVA_HOME"].isNullOrBlank()) {
+            System.getProperty("java.home")?.takeIf { it.isNotBlank() }?.let { env["JAVA_HOME"] = it }
+        }
+        env["ANDROID_HOME"] = androidHome.path
+        return env.map { (key, value) -> "$key=$value" }
     }
 
     private fun renewManager() {

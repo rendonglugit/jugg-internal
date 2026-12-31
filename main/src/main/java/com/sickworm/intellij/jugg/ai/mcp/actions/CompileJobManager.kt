@@ -3,12 +3,11 @@ package com.sickworm.intellij.jugg.ai.mcp.actions
 import com.sickworm.intellij.jugg.compiler.BuildTarget
 import com.sickworm.intellij.jugg.compiler.GradleCompileExecutionResult
 import com.sickworm.intellij.jugg.compiler.ui.RunResult
+import com.sickworm.intellij.jugg.compiler.ui.TargetDeviceInfo
 import com.sickworm.intellij.jugg.deploy.instrument.AndroidTestRunSpec
 import com.sickworm.intellij.jugg.ide.logic.JuggRunInvocationResult
 import com.sickworm.intellij.jugg.ai.mcp.IMcpRuntime
-import com.sickworm.intellij.jugg.logger.JuggLogger
-import com.sickworm.intellij.jugg.project.JuggPathManager
-import java.io.File
+import com.sickworm.intellij.jugg.ai.mcp.util.LastDeployTimestampRegistry
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -21,12 +20,33 @@ import java.util.concurrent.atomic.AtomicReference
 object CompileJobManager {
     private const val DEFAULT_SOFT_TIMEOUT_MILLIS = 25_000L
     private const val STATUS_WAIT_POLL_INTERVAL_MILLIS = 50L
+    private const val INDICATOR_CHANGE_MIN_WAIT_MILLIS = 500L
     const val POLL_INTERVAL_SUGGESTED_MILLIS = 15_000L
     private const val RUNNING_MESSAGE_TEMPLATE =
         "The task is still running. Please monitor progress via get-compile-status. Job ID is %s."
 
     @Volatile
     internal var softTimeoutMillisOverrideForTest: Long? = null
+
+    private val requestSoftTimeoutMillis = ThreadLocal<Long?>()
+
+    fun <T> withRequestSoftTimeout(timeoutMillis: Long?, block: () -> T): T {
+        val clamped = timeoutMillis?.coerceIn(0L, DEFAULT_SOFT_TIMEOUT_MILLIS)
+        val previous = requestSoftTimeoutMillis.get()
+        if (clamped == null) {
+            return block()
+        }
+        requestSoftTimeoutMillis.set(clamped)
+        return try {
+            block()
+        } finally {
+            if (previous == null) {
+                requestSoftTimeoutMillis.remove()
+            } else {
+                requestSoftTimeoutMillis.set(previous)
+            }
+        }
+    }
 
     private val worker = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "jugg-mcp-compile-job").apply {
@@ -39,13 +59,16 @@ object CompileJobManager {
     fun triggerForceGradleCompile(
         runtime: IMcpRuntime,
         waitAppReadyAfterSuccess: Boolean = false,
+        targetDeviceSerial: String? = null,
     ): CompileJobTriggerResult {
         return trigger(
             executionType = runtime.forceGradleCompileHelper.resolveExecutionType(),
-            logPath = compileLogPath(runtime),
+            logPath = runtime.compileLatestLogPath,
+            indicatorProvider = { runtime.juggConfigurationRunner.currentIndicatorText },
             runTask = {
-                val result: GradleCompileExecutionResult = runtime.forceGradleCompileHelper.executeGradleCompileBlocking(
+                val result: GradleCompileExecutionResult = runtime.forceGradleCompileHelper.executeGradleCompileBlockingForDevice(
                     autoConfirm = true,
+                    targetDeviceSerial = targetDeviceSerial,
                 )
                 val status = resolveGradleBuildStatus(result)
                 val initialResult = CompileJobExecutionResult(
@@ -54,9 +77,10 @@ object CompileJobManager {
                     isCompileSuccess = result.isCompileSuccess,
                     isDeploySuccess = result.isDeploySuccess,
                     detail = result.detail,
+                    targetDevices = result.targetDevices,
                 )
-                if (runtime.deployTargetManager.hasDevice && waitAppReadyAfterSuccess) {
-                    waitAppReadyIfSuccess(runtime, "gradle-build", initialResult)
+                if (waitAppReadyAfterSuccess) {
+                    waitAppReadyIfSuccess(runtime, "gradle-build", initialResult, targetDeviceSerial)
                 } else {
                     initialResult
                 }
@@ -67,26 +91,34 @@ object CompileJobManager {
     fun triggerJuggCompile(
         runtime: IMcpRuntime,
         isSkipDeploy: Boolean,
-        successToolName: String?,
+        successMessageProvider: (RunResult) -> String?,
         isAlwaysRestartApp: Boolean = false,
         androidTestRunSpec: AndroidTestRunSpec? = null,
         buildTargetOverride: BuildTarget? = null,
         waitAppReadyAfterSuccess: Boolean = false,
+        targetDeviceSerial: String? = null,
+        isCleanReinstall: Boolean = false,
     ): CompileJobTriggerResult {
         return trigger(
             executionType = runtime.forceGradleCompileHelper.resolveExecutionType(),
-            logPath = compileLogPath(runtime),
+            logPath = runtime.compileLatestLogPath,
+            indicatorProvider = { runtime.juggConfigurationRunner.currentIndicatorText },
             runTask = {
-                val runResponse = runtime.juggConfigurationRunner.runFirstConfigurationWithSpec(
+                val runner = runtime.juggConfigurationRunner
+                val runResponse = if (isCleanReinstall) {
+                    runner.runCleanReinstall(targetDeviceSerial)
+                } else runner.runFirstConfigurationWithSpec(
                     isRpcMode = true,
                     isSkipDeploy = isSkipDeploy,
                     isAlwaysRestartApp = isAlwaysRestartApp,
                     androidTestRunSpec = androidTestRunSpec,
                     buildTargetOverride = buildTargetOverride,
+                    targetDeviceSerial = targetDeviceSerial,
                 )
                 val runResult = runResponse.runResult
                 val compileOk = runResult?.isCompileSuccess
                 val deployOk = runResult?.isDeploySuccess
+                val targetDevices = if (isSkipDeploy) emptyList() else runResult?.targetDevices.orEmpty()
                 if (!runResponse.isSuccess) {
                     return@trigger CompileJobExecutionResult(
                         status = "failed",
@@ -95,6 +127,7 @@ object CompileJobManager {
                         isCompileSuccess = compileOk,
                         isDeploySuccess = deployOk,
                         detail = runResponse.detail,
+                        targetDevices = targetDevices,
                     )
                 }
                 if (runResult == null) {
@@ -105,13 +138,12 @@ object CompileJobManager {
                         isCompileSuccess = compileOk,
                         isDeploySuccess = deployOk,
                         detail = runResponse.detail,
+                        targetDevices = targetDevices,
                     )
                 }
                 val finalStatus = resolveRunResultStatus(runResult, isSkipDeploy)
                 val finalMessage = if (finalStatus == "success") {
-                    successToolName?.let {
-                        CompileAndDeployMcpToolAction.buildSuccessMessage(it, runtime.project.basePath, runResult)
-                    } ?: "Jugg compile finished successfully."
+                    successMessageProvider(runResult) ?: "Jugg compile finished successfully."
                 } else {
                     "Jugg compile finished with status=$finalStatus."
                 }
@@ -122,23 +154,33 @@ object CompileJobManager {
                     isCompileSuccess = compileOk,
                     isDeploySuccess = deployOk,
                     detail = runResponse.detail,
+                    targetDevices = targetDevices,
                 )
                 // Skip app-ready check when deployment was intentionally skipped or the caller owns readiness validation.
-                if (isSkipDeploy || !waitAppReadyAfterSuccess) {
+                val result = if (isSkipDeploy || !waitAppReadyAfterSuccess) {
                     initialResult
                 } else {
-                    waitAppReadyIfSuccess(runtime, "deploy", initialResult)
+                    waitAppReadyIfSuccess(runtime, "deploy", initialResult, targetDeviceSerial)
                 }
+                if (!isSkipDeploy && result.status == "success") {
+                    recordDeployTimestamp(runtime, targetDeviceSerial)
+                }
+                result
             },
         )
     }
 
-    fun getStatus(jobId: String, waitTimeoutMillis: Long = 0L): CompileJobStatus {
+    fun getStatus(
+        jobId: String,
+        waitTimeoutMillis: Long = 0L,
+        indicatorProvider: (() -> String)? = null,
+    ): CompileJobStatus {
         var state = jobs[jobId] ?: return unknownStatus(jobId)
         if (waitTimeoutMillis <= 0L || state.status != "running") {
             return state
         }
 
+        val initialIndicator = indicatorProvider?.invoke().orEmpty()
         val start = System.currentTimeMillis()
         while (state.status == "running") {
             val elapsed = System.currentTimeMillis() - start
@@ -153,6 +195,16 @@ object CompileJobManager {
                 break
             }
             state = jobs[jobId] ?: return unknownStatus(jobId)
+            if (state.status == "running" && indicatorProvider != null) {
+                val currentIndicator = indicatorProvider.invoke()
+                if (currentIndicator.isNotBlank() && currentIndicator != initialIndicator) {
+                    val waited = System.currentTimeMillis() - start
+                    // Wake immediately on the first indicator; rate-limit subsequent changes to avoid poll storms.
+                    if (initialIndicator.isBlank() || waited >= INDICATOR_CHANGE_MIN_WAIT_MILLIS) {
+                        break
+                    }
+                }
+            }
         }
         return state
     }
@@ -162,15 +214,10 @@ object CompileJobManager {
         softTimeoutMillisOverrideForTest = null
     }
 
-    internal fun compileLogPath(runtime: IMcpRuntime): String {
-        JuggLogger.getLogDir(runtime.project)?.let { return File(it, "compile_latest.log").absolutePath }
-        val projectDir = File(checkNotNull(runtime.project.basePath) { "MCP project base path is unavailable" })
-        return File(JuggPathManager(projectDir).logDir, "compile_latest.log").absolutePath
-    }
-
     private fun trigger(
         executionType: String,
         logPath: String,
+        indicatorProvider: (() -> String)? = null,
         runTask: () -> CompileJobExecutionResult,
     ): CompileJobTriggerResult {
         val jobId = UUID.randomUUID().toString()
@@ -203,6 +250,8 @@ object CompileJobManager {
                 detail = normalizedResult.detail,
                 isCompileSuccess = normalizedResult.isCompileSuccess,
                 isDeploySuccess = normalizedResult.isDeploySuccess,
+                targetDevices = normalizedResult.targetDevices,
+                runResult = publicRunResult(normalizedResult, normalizedStatus),
             )
         }
 
@@ -220,6 +269,7 @@ object CompileJobManager {
                 finalResult = finalResultRef.get(),
                 isCompileSuccess = finalState.isCompileSuccess,
                 isDeploySuccess = finalState.isDeploySuccess,
+                targetDevices = finalState.targetDevices,
             )
         } catch (_: TimeoutException) {
             CompileJobTriggerResult(
@@ -231,6 +281,7 @@ object CompileJobManager {
                 status = "running",
                 message = RUNNING_MESSAGE_TEMPLATE.format(jobId),
                 finalResult = null,
+                indicatorText = indicatorProvider?.invoke().orEmpty(),
             )
         } catch (t: Throwable) {
             val message = t.cause?.message ?: t.message ?: "unknown error"
@@ -247,6 +298,8 @@ object CompileJobManager {
                 detail = normalizedResult.detail,
                 isCompileSuccess = normalizedResult.isCompileSuccess,
                 isDeploySuccess = normalizedResult.isDeploySuccess,
+                targetDevices = normalizedResult.targetDevices,
+                runResult = publicRunResult(normalizedResult, normalizedStatus),
             )
             CompileJobTriggerResult(
                 accepted = true,
@@ -259,8 +312,17 @@ object CompileJobManager {
                 finalResult = normalizedResult,
                 isCompileSuccess = normalizedResult.isCompileSuccess,
                 isDeploySuccess = normalizedResult.isDeploySuccess,
+                targetDevices = normalizedResult.targetDevices,
             )
         }
+    }
+
+    private fun publicRunResult(result: CompileJobExecutionResult, normalizedStatus: String): RunResult? {
+        if (normalizedStatus == "running") {
+            return null
+        }
+        // Mirror CompileAndDeployMcpToolAction.deployAction: emit runResult only when run invocation succeeded.
+        return result.runInvocationResult?.takeIf { it.isSuccess }?.runResult
     }
 
     private fun resolveRunResultStatus(runResult: RunResult, isSkipDeploy: Boolean): String {
@@ -287,10 +349,14 @@ object CompileJobManager {
 
     private fun resolveSoftTimeoutMillis(): Long {
         val override = softTimeoutMillisOverrideForTest
-        if (override == null || override <= 0L) {
-            return DEFAULT_SOFT_TIMEOUT_MILLIS
+        if (override != null && override > 0L) {
+            return override
         }
-        return override
+        val requestTimeout = requestSoftTimeoutMillis.get()
+        if (requestTimeout != null && requestTimeout >= 0L) {
+            return requestTimeout
+        }
+        return DEFAULT_SOFT_TIMEOUT_MILLIS
     }
 
     private fun normalizeStatus(raw: String): String {
@@ -304,11 +370,12 @@ object CompileJobManager {
         runtime: IMcpRuntime,
         toolName: String,
         result: CompileJobExecutionResult,
+        targetDeviceSerial: String?,
     ): CompileJobExecutionResult {
         if (result.status != "success") {
             return result
         }
-        val waitResult = McpAppReadyGuard.waitAfterMutating(runtime, toolName)
+        val waitResult = McpAppReadyGuard.waitAfterMutating(runtime, toolName, targetDeviceSerial)
         if (waitResult.isReady) {
             return result
         }
@@ -317,6 +384,26 @@ object CompileJobManager {
             message = waitResult.reason ?: "$toolName finished but app is not ready.",
             isDeploySuccess = false,
         )
+    }
+
+    private fun recordDeployTimestamp(runtime: IMcpRuntime, targetDeviceSerial: String?) {
+        val projectDir = runtime.projectDir
+        if (projectDir.isBlank()) {
+            return
+        }
+        val normalizedSerial = targetDeviceSerial?.trim()?.takeIf { it.isNotEmpty() }
+        LastDeployTimestampRegistry.INSTANCE.recordNow(projectDir, normalizedSerial)
+        if (normalizedSerial == null) {
+            // Update resolved per-device baselines too so wait-logs does not hit stale device-scoped entries.
+            runCatching { runtime.deployTargetManager.getTargetDevices(null) }
+                .getOrDefault(emptyList())
+                .forEach { device ->
+                    val serial: String? = device.serialNumber
+                    if (!serial.isNullOrBlank()) {
+                        LastDeployTimestampRegistry.INSTANCE.recordNow(projectDir, serial)
+                    }
+                }
+        }
     }
 
     fun buildPollSuggestionData(): Map<String, Any> {
@@ -347,6 +434,8 @@ data class CompileJobTriggerResult(
     val finalResult: CompileJobExecutionResult? = null,
     val isCompileSuccess: Boolean? = null,
     val isDeploySuccess: Boolean? = null,
+    val targetDevices: List<TargetDeviceInfo> = emptyList(),
+    val indicatorText: String = "",
 )
 
 data class CompileJobExecutionResult(
@@ -356,6 +445,7 @@ data class CompileJobExecutionResult(
     val isCompileSuccess: Boolean? = null,
     val isDeploySuccess: Boolean? = null,
     val detail: String = runInvocationResult?.detail ?: "",
+    val targetDevices: List<TargetDeviceInfo> = emptyList(),
 )
 
 data class CompileJobStatus(
@@ -367,4 +457,7 @@ data class CompileJobStatus(
     val detail: String = "",
     val isCompileSuccess: Boolean? = null,
     val isDeploySuccess: Boolean? = null,
+    val targetDevices: List<TargetDeviceInfo> = emptyList(),
+    val indicatorText: String = "",
+    val runResult: RunResult? = null,
 )

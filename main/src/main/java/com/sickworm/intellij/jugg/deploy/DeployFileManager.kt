@@ -2,9 +2,9 @@ package com.sickworm.intellij.jugg.deploy
 
 import com.sickworm.intellij.jugg.apk.ApkInfo
 import com.intellij.openapi.diagnostic.Logger
-import com.sickworm.intellij.jugg.project.ChangedFile
 import com.sickworm.intellij.jugg.compiler.ClassNode
 import com.sickworm.intellij.jugg.compiler.ClassPreparation
+import com.sickworm.intellij.jugg.project.change.ChangedFile
 import com.sickworm.intellij.jugg.compiler.CompileFile
 import com.sickworm.intellij.jugg.compiler.CompileOutput
 import com.sickworm.intellij.jugg.compiler.DesugarInfo
@@ -13,7 +13,7 @@ import com.sickworm.intellij.jugg.compiler.constref.ConstRefAnalyzer
 import com.sickworm.intellij.jugg.compiler.constref.ConstRefEngine
 import com.sickworm.intellij.jugg.compiler.obfuscation.ClassObfuscator
 import com.sickworm.intellij.jugg.compiler.obfuscation.MinifyInfo
-import com.sickworm.intellij.jugg.project.data.ModuleInfo
+import com.sickworm.intellij.jugg.project.info.ModuleInfo
 import com.sickworm.intellij.jugg.deploy.data.ConstRefEffectProvider
 import com.sickworm.intellij.jugg.deploy.data.ConstRefReadiness
 import com.sickworm.intellij.jugg.deploy.data.DeployDataGenerator
@@ -22,8 +22,8 @@ import com.sickworm.intellij.jugg.deploy.data.SourceFileManager
 import com.sickworm.intellij.jugg.deploy.run.JuggDeployData
 import com.sickworm.intellij.jugg.ide.bean.JuggSettings
 import com.sickworm.intellij.jugg.logger.getInstance
-import com.sickworm.intellij.jugg.project.IBackgroundTaskRunner
-import com.sickworm.intellij.jugg.project.JuggPathManager
+import com.sickworm.intellij.jugg.project.runtime.JuggPathManager
+import com.sickworm.intellij.jugg.project.runtime.TaskRunnerManager
 import org.jetbrains.annotations.TestOnly
 import java.io.File
 
@@ -32,14 +32,14 @@ import java.io.File
  */
 class DeployFileManager(
     private val pathManager: JuggPathManager,
-    private var backgroundTaskRunner: IBackgroundTaskRunner,
+    private val taskRunnerManager: TaskRunnerManager,
     private val logger: Logger,
     private val constRefEngine: ConstRefEngine = ConstRefEngine(
         analyzer = ConstRefAnalyzer(logger.getInstance("ConstRefAnalyzer")),
         dbFile = pathManager.constRefSharedDbFile,
         repoFingerprintDbFile = pathManager.repoFingerprintDbFile,
         logger = logger.getInstance("ConstRefEngine"),
-        backgroundTaskRunner = backgroundTaskRunner,
+        taskRunnerManager = taskRunnerManager,
     ),
 ) {
     private val isConstRefTasksEnabled: Boolean
@@ -116,7 +116,11 @@ class DeployFileManager(
         logger.debug("add changed files, size: ${files.size}, paths: $files")
         val newFiles = stateTracker.addChangedFiles(files)
 
-        backgroundTaskRunner.runBackgroundSafe("DeployFileManager#updateSourceFiles") {
+        taskRunnerManager.runBackgroundSafe(
+            "DeployFileManager#updateSourceFiles",
+            isProjectWrite = true,
+            claimRuntimeOwner = false,
+        ) {
             sourceFileManager.updateFiles(newFiles, emptyList())
         }
         files.filter {
@@ -147,14 +151,33 @@ class DeployFileManager(
     fun removeRolledBackFiles(files: List<File>) {
         val manualPaths = stateTracker.getUndeployedFiles().filter { it.isManuallySelected }
             .map { it.file.stdAbsPath }.toSet()
-        removeChangedFile(files.filter { it.stdAbsPath !in manualPaths })
+        val forcedPaths = stateTracker.getForcedRecompilePaths()
+        removeChangedFile(files.filter { it.stdAbsPath !in manualPaths && it.stdAbsPath !in forcedPaths })
     }
+
+    /** Returns standardized absolute paths compiled since the last deploy commit, including reverted inputs. */
+    @Synchronized
+    fun getCompiledSinceLastDeployPaths(): Set<String> = stateTracker.getCompiledSinceLastDeployPaths()
+
+    /** Sets files that must remain pending recompilation until a deployment commits. */
+    @Synchronized
+    fun setForcedRecompilePaths(files: Collection<File>) {
+        stateTracker.setForcedRecompilePaths(files.map { it.stdAbsPath })
+    }
+
+    /** Returns standardized absolute paths protected from rollback filtering until deployed. */
+    @Synchronized
+    fun getForcedRecompilePaths(): Set<String> = stateTracker.getForcedRecompilePaths()
 
     @Synchronized
     fun removeChangedFile(files: List<File>) {
         stateTracker.removeChangedFiles(files)
 
-        backgroundTaskRunner.runBackgroundSafe("DeployFileManager#removeSourceFiles") {
+        taskRunnerManager.runBackgroundSafe(
+            "DeployFileManager#removeSourceFiles",
+            isProjectWrite = true,
+            claimRuntimeOwner = false,
+        ) {
             sourceFileManager.updateFiles(emptyList(), files.filter { !it.exists() })
         }
         files.forEach {
@@ -266,6 +289,11 @@ class DeployFileManager(
     }
 
     @Synchronized
+    fun getExportableOutputs(): List<CompileOutput> {
+        return stateTracker.getExportableOutputs()
+    }
+
+    @Synchronized
     fun commit(juggDeployData: JuggDeployData) {
         logger.trace("[PERF] DeployFileManager.commit entered, thread=${Thread.currentThread().name}")
         logger.debug("commit juggDeployData, staging file size: ${stateTracker.getStagingFiles().size}, " +
@@ -305,7 +333,11 @@ class DeployFileManager(
     }
 
     @Synchronized
-    fun updateModuleInfos(moduleInfos: Map<String, ModuleInfo>, mappingFile: File?) {
+    fun updateModuleInfos(
+        moduleInfos: Map<String, ModuleInfo>,
+        mappingFile: File?,
+        initializeConstRefScan: Boolean = true,
+    ) {
         this.moduleInfos = moduleInfos
         stateTracker.remapUncompiledFiles { changedFile ->
             val isValidModule = moduleInfos[changedFile.module.name] != null ||
@@ -320,14 +352,19 @@ class DeployFileManager(
             it.sourceDirs
         }
         sourceFileManager.init(sourceDirs)
-        if (isConstRefTasksEnabled) {
+        if (initializeConstRefScan && isConstRefTasksEnabled) {
             constRefEngine.initializeFullScan(sourceDirs)
         }
         deployDataGenerator.mappingFile = mappingFile
     }
 
     @Synchronized
-    fun getRecompileFiles(isMinified: Boolean, isCompilingEffectedSourceFiles: Boolean, classObfuscator: ClassObfuscator?): RecompileFiles {
+    fun getRecompileFiles(
+        isMinified: Boolean,
+        isCompilingEffectedSourceFiles: Boolean,
+        classObfuscator: ClassObfuscator?,
+        activeRootModules: List<ModuleInfo> = emptyList(),
+    ): RecompileFiles {
         logger.debug("getRecompileFiles")
         return compileEffectAnalyzer.getRecompileFiles(
             stagingFiles = stateTracker.getStagingFiles(),
@@ -336,6 +373,7 @@ class DeployFileManager(
             isMinified = isMinified,
             isCompilingEffectedSourceFiles = isCompilingEffectedSourceFiles,
             classObfuscator = classObfuscator,
+            activeRootModules = activeRootModules,
         )
     }
 

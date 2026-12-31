@@ -158,11 +158,28 @@ export const STATIC_REDIRECTS = {
   'downloa': 'https://github.com/tencentmusic/jugg/releases'
 }
 
+// Mirror English shorthand rules under zh/ so static HTML redirects cover both locales.
+const ZH_MIRROR_PREFIXES = ['concepts/', 'capabilities/', 'compile/', 'deploy/', 'tools/']
+for (const [from, to] of Object.entries({ ...STATIC_REDIRECTS })) {
+  if (
+    !from.startsWith('zh/') &&
+    ZH_MIRROR_PREFIXES.some((prefix) => from.startsWith(prefix)) &&
+    !to.startsWith('http://') &&
+    !to.startsWith('https://')
+  ) {
+    const zhFrom = `zh/${from}`
+    if (!(zhFrom in STATIC_REDIRECTS)) {
+      STATIC_REDIRECTS[zhFrom] = `zh/${to}`
+    }
+  }
+}
+
 /**
  * Resolves a requested pathname into its redirect target, or null if no redirect matches.
  * Handles both relative and prefixed pathnames (e.g., /jugg/zh/run or zh/run).
+ * Trailing-slash stripping is opt-in for 404 contexts so valid directory index routes never loop.
  */
-export function resolveRedirect(rawPath, base = '/') {
+export function resolveRedirect(rawPath, base = '/', { stripTrailingSlash = false } = {}) {
   if (!rawPath) return null
 
   // Normalize base
@@ -196,6 +213,19 @@ export function resolveRedirect(rawPath, base = '/') {
     return 'https://github.com/tencentmusic/jugg/releases'
   }
 
+  // 4. Dynamic pattern: strip .md suffix (e.g., guide/run.md -> guide/run, guide/index.md -> guide/)
+  if (pathname.endsWith('.md')) {
+    const stripped = pathname.slice(0, -3).replace(/(^|\/)index$/, '$1')
+    const resolved = STATIC_REDIRECTS[stripped] || STATIC_REDIRECTS[stripped.replace(/\/+$/, '')] || stripped
+    return formatTarget(resolved, normalizedBase)
+  }
+
+  // 5. Dynamic pattern: strip trailing slash on leaf pages hitting 404.html
+  // (Gated by stripTrailingSlash because theme enhanceApp also runs on valid HTTP 200 directory indexes.)
+  if (stripTrailingSlash && pathname.length > 1 && pathname.endsWith('/')) {
+    return formatTarget(pathname.replace(/\/+$/, ''), normalizedBase)
+  }
+
   return null
 }
 
@@ -205,4 +235,13 @@ function formatTarget(target, base) {
   }
   const cleanTarget = target.replace(/^\/+/, '')
   return `${base}${cleanTarget}`
+}
+
+/**
+ * Builds a synchronous <head> script for 404.html that executes dynamic redirects before
+ * the SSR 404 body paints, avoiding a visible 404 flash while app JS loads or redirects.
+ */
+export function buildInlineNotFoundRedirectScript(base = '/') {
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`
+  return `(function(){var base=${JSON.stringify(normalizedBase)};var p=location.pathname;if(base!=='/'&&p.indexOf(base)===0)p=p.slice(base.length);p=p.replace(/^\\/+/, '');var t=null;if(p.indexOf('en/')===0){t=base+p.slice(3).replace(/^\\/+/, '');}else if(/^download(\\.html)?$/i.test(p)||/jugg-.*\\.zip$/i.test(p)){t='https://github.com/tencentmusic/jugg/releases';}else if(p.slice(-3)==='.md'){t=base+p.slice(0,-3).replace(/(^|\\/)index$/,'$1').replace(/^\\/+/, '');}else if(p.length>1&&p.slice(-1)==='/'){t=base+p.replace(/\\/+$/,'').replace(/^\\/+/, '');}if(t){document.documentElement.style.visibility='hidden';setTimeout(function(){document.documentElement.style.visibility='';},3000);location.replace(t+location.search+location.hash);}})();`
 }

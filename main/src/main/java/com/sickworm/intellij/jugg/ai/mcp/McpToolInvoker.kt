@@ -6,6 +6,9 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import com.intellij.openapi.diagnostic.Logger
+import com.sickworm.intellij.jugg.ai.mcp.actions.CompileJobManager
+import com.sickworm.intellij.jugg.ai.mcp.actions.McpToolActionRegistry
+import com.sickworm.intellij.jugg.ai.mcp.actions.GlobalMcpToolAction
 import com.sickworm.intellij.jugg.ide.controlpanel.JuggControlPanelModel
 import com.sickworm.intellij.jugg.ide.controlpanel.JuggEvent
 import java.util.UUID
@@ -42,21 +45,18 @@ class McpToolInvoker(
     private val requestValidator = McpRequestValidator(currentProjectDir, toolRegistry)
 
     @Synchronized
-    override fun invokeMcp(request: McpJsonRpcRequest): McpJsonRpcResponse {
-        logger.debug("[MCP][TOOL][IN ] method=${request.method}, id=${request.id}")
+    override fun invokeMcp(request: McpJsonRpcRequest): McpJsonRpcResponse =
+        resultMapper.toolError(request.id, McpErrorCode.TOOL_NOT_FOUND, "MCP disabled in local-only build")
 
-        return when (val validated = requestValidator.validate(request)) {
-            is McpValidationResult.ToolsList -> resultMapper.toolsList(request.id, toolRegistry.listTools())
-            is McpValidationResult.ToolsCall -> handleToolsCall(request.id, validated)
-            is McpValidationResult.Invalid -> {
-                logger.debug("[MCP][TOOL] request invalid: ${validated.message}, code=${validated.errorCode}")
-                if (validated.isJsonRpcError) {
-                    resultMapper.jsonRpcError(request.id, validated.errorCode, validated.message, validated.jsonRpcCode)
-                } else {
-                    resultMapper.toolError(request.id, validated.errorCode, validated.message)
-                }
-            }
+    private fun extractRequestSoftTimeoutMs(request: McpJsonRpcRequest): Long? {
+        val params = request.params as? Map<*, *> ?: return null
+        val meta = params["_meta"] as? Map<*, *> ?: return null
+        val raw = meta["softTimeoutMs"] as? Number ?: return null
+        val value = raw.toLong()
+        if (value.toDouble() != raw.toDouble() || value < 0L) {
+            return null
         }
+        return value
     }
 
     private fun handleToolsCall(id: Any?, request: McpValidationResult.ToolsCall): McpJsonRpcResponse {
@@ -72,7 +72,11 @@ class McpToolInvoker(
         val startTime = System.currentTimeMillis()
         recordStarted(taskId, request, startTime)
         val toolResult = try {
-            action.execute(request.arguments, runtime)
+            if (action is GlobalMcpToolAction) {
+                action.executeGlobal(toolRegistry, request.arguments)
+            } else {
+                action.execute(request.arguments, runtime)
+            }
         } catch (e: Throwable) {
             recordCompleted(taskId, request.toolName, startTime, McpToolResult.internalErrorResult(request.toolName, e.message.orEmpty()))
             throw e
@@ -94,7 +98,8 @@ class McpToolInvoker(
             status = JuggEvent.Status.STARTED,
             level = JuggEvent.Level.INFO,
             title = "MCP request",
-            detail = "${request.toolName} · ${formatPanelContent(request.arguments)}",
+            detail = "${request.toolName} · ${formatPanelContent(if (request.toolName == McpToolActionRegistry.ToolNames.SETTINGS)
+                request.arguments - "value" else request.arguments)}",
             timestamp = startTime,
         ))
     }

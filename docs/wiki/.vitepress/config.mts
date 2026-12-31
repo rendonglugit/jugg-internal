@@ -1,4 +1,5 @@
 import { defineConfig, type HeadConfig } from 'vitepress'
+import { buildInlineNotFoundRedirectScript } from '../scripts/redirect-rules.mjs'
 
 const GA_ID = 'G-GNEQK6VECM'
 const isWikiDev = process.env.JUGG_WIKI_DEV === 'true' || process.argv.includes('dev')
@@ -37,6 +38,7 @@ const englishSidebar = {
         { text: 'Jugg Control Panel', link: '/guide/control-panel' },
         { text: 'Run configurations and build variants', link: '/guide/run-configuration' },
         { text: 'Fall back to Gradle compilation', link: '/guide/downgrade-gradle' },
+        { text: 'Branch and worktree cache snapshots', link: '/guide/cache-snapshots' },
         { text: 'Export an incremental APK', link: '/guide/export-incremental-apk' },
         { text: 'Restart the app', link: '/guide/restart-app' },
         { text: 'Clear app data', link: '/guide/clean-data' },
@@ -355,6 +357,7 @@ const chineseSidebar = {
         { text: 'Jugg 运行面板', link: '/zh/guide/control-panel' },
         { text: '运行配置与构建变体', link: '/zh/guide/run-configuration' },
         { text: '降级 Gradle 编译', link: '/zh/guide/downgrade-gradle' },
+        { text: '分支与 worktree 缓存快照', link: '/zh/guide/cache-snapshots' },
         { text: '导出增量 APK', link: '/zh/guide/export-incremental-apk' },
         { text: '重启 App', link: '/zh/guide/restart-app' },
         { text: '清理数据', link: '/zh/guide/clean-data' },
@@ -654,7 +657,10 @@ export default defineConfig({
       `window.dataLayer = window.dataLayer || [];
 function gtag(){dataLayer.push(arguments);}
 gtag('js', new Date());
-gtag('config', '${GA_ID}');`
+if (document.title !== '404 | Jugg Wiki') {
+  window.__juggGaConfigured = true;
+  gtag('config', '${GA_ID}');
+}`
     ]
   ],
   cleanUrls: true,
@@ -680,6 +686,9 @@ gtag('config', '${GA_ID}');`
     }
   },
   transformHead({ pageData }) {
+    if (pageData.isNotFound) {
+      return [['script', {}, buildInlineNotFoundRedirectScript(wikiBase)]]
+    }
     const head: HeadConfig[] = []
     const siteUrl = 'https://tencentmusic.github.io/jugg'
 
@@ -766,12 +775,8 @@ gtag('config', '${GA_ID}');`
     }
   },
   async buildEnd() {
-    try {
-      const { generateRedirects } = await import('../scripts/generate-redirects.mjs')
-      generateRedirects()
-    } catch (e) {
-      console.warn('Failed to generate redirects during buildEnd:', e)
-    }
+    const { generateRedirects } = await import('../scripts/generate-redirects.mjs')
+    generateRedirects()
   },
   themeConfig: {
     search: {

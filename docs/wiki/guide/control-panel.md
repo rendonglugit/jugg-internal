@@ -25,7 +25,7 @@ The Control Panel maintains the current IDE session state from structured events
 
 ## Open the panel
 
-Projects with a runnable Jugg configuration show the `Jugg Running Panel` tool window on the right side of Android Studio. You can also open it from `Tools > Open Jugg Control Panel`.
+Projects with a runnable Jugg configuration show the `Jugg Running Panel` tool window on the right side of Android Studio. You can also open it from `Tools > Open Jugg control panel`.
 
 Entry points in the Run Configuration that require settings open the Settings page directly, so you do not need to search through two windows.
 
@@ -45,7 +45,7 @@ Overview combines the following information:
 
 ## Manage pending files manually
 
-Click `Manage...` next to Changed files to open File Change Manager. When the list is empty, you can also click `Manual add...` below `No pending changes`.
+Click `Manage...` next to Changed files to open File change manager. When the list is empty, you can also click `Manual add...` below `No pending changes`.
 
 1. Search by the module or file name shown in the list. Clicking file text selects the row; clicking its checkbox changes the checked state. Current pending files are checked by default.
 2. Click `Refresh` to check Git changes again. Refreshing and searching preserve your checkbox edits.
@@ -85,10 +85,14 @@ The Settings page lets you adjust common runtime behavior:
 - Whether to use the project's Kotlin compiler.
 - Whether to back up the classpath.
 
-You can also install the CLI and Agent Skills, check for updates, or run `Clear Jugg Build` to reinitialize the project.
+Settings share their descriptions and confirmations with `jugg settings`. They apply globally across projects. Backup classpath changes invalidate each project’s old baseline before its next operation; device compatibility changes schedule reinstall. See [CLI commands](../reference/cli-commands.md#global-settings).
+
+Under `Cache snapshots`, you can configure branch/command-switch backup behavior and snapshot quotas, click `Back up now…` to manually save the current baseline (optionally under a custom slot name, previewing slot replacement, LRU eviction, or quota limits before export), or click `Manage…` to open the Cache snapshots manager. The manager displays current-project slot usage alongside total size across repositories (with repository path, branch or detached commit, variant, and a `Next to evict` indicator when the project limit is reached), lets you adjust per-project and total size limits inline, calculates actual snapshot folder sizes asynchronously, and lets you save the current baseline (`Save current…`), open snapshot directories in the system file manager, or delete unused snapshots safely. For branch-switch prompts, automatic snapshot restore, and Git worktree workflows in Android Studio, see [Branch and worktree cache snapshots](./cache-snapshots.md).
+
+You can also install the CLI and Agent Skills, check for updates, or run `Clear Jugg build` to reinitialize the project.
 
 > [!WARNING]
-> `Clear Jugg Build` deletes project-level Jugg build data. Use it when the cache is clearly corrupted or the baseline cannot be recovered, not as a routine cleanup action.
+> `Clear Jugg build` deletes project-level Jugg build data. Use it when the cache is clearly corrupted or the baseline cannot be recovered, not as a routine cleanup action.
 
 ## Session boundaries
 
@@ -98,6 +102,6 @@ Recent runs, session counts, and structured events primarily describe the curren
 
 - [Run an app](./run.md)
 - [Run configurations and build variants](./run-configuration.md)
+- [Branch and worktree cache snapshots](./cache-snapshots.md)
 - [Report an issue](./report-issue.md)
 - [Log files reference](../reference/log-files.md)
-- [Report an issue](./report-issue.md)

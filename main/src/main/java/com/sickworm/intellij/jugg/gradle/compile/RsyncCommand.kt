@@ -3,8 +3,8 @@ package com.sickworm.intellij.jugg.gradle.compile
 import com.sickworm.intellij.jugg.compiler.copyResource
 import com.sickworm.intellij.jugg.compiler.isMac
 import com.sickworm.intellij.jugg.gradle.compile.SyncFileCommand.Companion.getRsyncArguments
-import com.sickworm.intellij.jugg.project.data.ModuleBuildPathInfo
-import com.sickworm.intellij.jugg.project.JuggPathManager
+import com.sickworm.intellij.jugg.project.info.ModuleBuildPathInfo
+import com.sickworm.intellij.jugg.project.runtime.JuggPathManager
 import java.io.File
 
 
@@ -12,6 +12,10 @@ import java.io.File
  * Base rsync command with SSH argument assembly and password-safe logging.
  */
 abstract class RsyncCommand(val password: String?, internal val remoteSshPort: Int, internal val keyPathList: List<String>): BaseSshCommand() {
+
+    init {
+        throw UnsupportedOperationException("Remote rsync is disabled in the local-only edition")
+    }
 
     internal open fun windowsArguments(runtime: WindowsRsyncRuntime): List<String> =
         error("This rsync command does not support Windows native execution")
@@ -44,25 +48,8 @@ abstract class RsyncCommand(val password: String?, internal val remoteSshPort: I
         private val isArch64 = System.getProperty("os.arch") == "aarch64"
         private val isUseSshpass = isMac && isArch64 // expect will be stuck on macOS arm chip
 
-        fun getSshPathArg(password: String?): String {
-            if (!isUseSshpass) {
-                // use old way: expect
-                return ""
-            }
-
-            if (password.isNullOrEmpty()) {
-                return ""
-            }
-            if (File(password).exists() && File(password).isAbsolute) {
-                // it's a ssh key
-                return ""
-            }
-            return "${getSshPassPath()} -p $password "
-        }
-
-        private fun getSshPassPath(): String {
-            return copyResource("/tools/darwin/sshpass-aarch64-15").path
-        }
+        fun getSshPathArg(password: String?): String =
+            throw UnsupportedOperationException("SSH credentials are disabled in the local-only edition")
 
         fun getRsyncPath(): String {
             return copyResource("/tools/darwin/rsync-3.4.1").path

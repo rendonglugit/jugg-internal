@@ -10,8 +10,8 @@ A public, MIT-licensed fork of [TencentMusic/Jugg](https://github.com/tencentmus
 
 - Jugg run configurations alongside the ordinary Android run configurations.
 - Baseline Gradle build, incremental Java/Kotlin/resource compilation, and local ADB deployment / application hot reload.
-- Ordinary local build output, error logs and cache management.
-- The upstream build/compatibility architecture and MIT/third-party notices. This fork is based on upstream 3.6.11; actual IDE and device compatibility must be verified in your environment.
+- Ordinary local build output, error logs and cache management. Legacy investigation/diagnostic files are cleaned after 7 days, without creating new investigation snapshots.
+- The upstream build/compatibility architecture and MIT/third-party notices. This fork is based on upstream 4.0.9 (dev-latest commit `0a656bd`); actual IDE and device compatibility must be verified in your environment.
 
 ## What is disabled
 
@@ -28,7 +28,7 @@ No plugin network service is intentionally started. This is not a network sandbo
 1. Disable or uninstall official Jugg; the internal plugin retains its separate ID.
 2. Install the verified local-only ZIP from [internal releases](https://github.com/rendonglugit/jugg-internal/releases) (or build the current clean source using the guide below) via Settings → Plugins → gear → Install Plugin from Disk.
 3. Restart Android Studio, sync your project, select its Jugg run configuration, and establish the Gradle baseline. Continue using local compilation and deployment as usual.
-4. If you previously installed older Jugg CLI/agent integrations, remove their managed hooks, skills, command permissions and CLI files separately. The new plugin does not modify or remove the user's historical files. See the [migration checklist](internal/README.md#migration--旧版迁移).
+4. If you previously installed older Jugg CLI/agent integrations, remove their managed hooks, skills, command permissions and CLI files separately. The new plugin does not modify or remove historical Agent/CLI integration configuration. See the [migration checklist](internal/README.md#migration--旧版迁移).
 
 ## Maintenance
 

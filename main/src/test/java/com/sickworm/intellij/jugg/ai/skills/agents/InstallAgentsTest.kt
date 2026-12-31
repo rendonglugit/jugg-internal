@@ -16,6 +16,7 @@ class InstallAgentsTest {
         assertEquals(GeminiAgentInstaller::class, InstallAgents.resolveAgentInstaller(InstallClient.GEMINI)::class)
         assertEquals(CodebuddyAgentInstaller::class, InstallAgents.resolveAgentInstaller(InstallClient.CODEBUDDY)::class)
         assertEquals(CursorAgentInstaller::class, InstallAgents.resolveAgentInstaller(InstallClient.CURSOR)::class)
+        assertEquals(AgentsAgentInstaller::class, InstallAgents.resolveAgentInstaller(InstallClient.AGENTS)::class)
     }
 
     @Test
@@ -240,9 +241,26 @@ class InstallAgentsTest {
             ?.let { File(it) }
             ?: File(userHome, ".gemini")
 
-        val target = GeminiAgentInstaller.resolveHookTargets(userHome).first()
+        val targets = GeminiAgentInstaller.resolveHookTargets(userHome)
+        assertEquals(File(geminiHome, "settings.json"), targets.first().settingsFile)
 
-        assertEquals(File(geminiHome, "settings.json"), target.settingsFile)
+        val defaultGeminiHome = File(userHome, ".gemini")
+        val sameHome = geminiHome.absoluteFile.normalize() == defaultGeminiHome.absoluteFile.normalize()
+        if (!sameHome && File(defaultGeminiHome, "skills/jugg-android-dev-loop").exists()) {
+            assertTrue(GeminiAgentInstaller.resolveInternalSkillHomes(userHome).contains(defaultGeminiHome))
+        }
+        if (!sameHome && File(defaultGeminiHome, "settings.json").exists()) {
+            assertTrue(targets.any { it.settingsFile == File(defaultGeminiHome, "settings.json") })
+        }
+    }
+
+    @Test
+    fun geminiAgentInstaller_shouldNotDuplicateDefaultGeminiHomeForCustomUserHome() {
+        val userHome = Files.createTempDirectory("jugg-home-gemini-no-dup").toFile()
+        File(userHome, ".gemini/skills/jugg-android-dev-loop").mkdirs()
+
+        val internals = GeminiAgentInstaller.resolveInternalSkillHomes(userHome)
+        assertTrue(internals.none { it.absoluteFile.normalize() == File(userHome, ".gemini").absoluteFile.normalize() })
     }
 
     @Test
@@ -271,5 +289,14 @@ class InstallAgentsTest {
             ),
             targets,
         )
+    }
+
+    @Test
+    fun agentsAgentInstaller_shouldExposeUniversalSkillsDirWithoutHooks() {
+        val userHome = Files.createTempDirectory("jugg-home-universal-agents").toFile()
+
+        assertEquals(File(userHome, ".agents/skills"), AgentsAgentInstaller.resolvePrimarySkillRoot(userHome))
+        assertTrue(AgentsAgentInstaller.resolveInternalSkillHomes(userHome).isEmpty())
+        assertTrue(AgentsAgentInstaller.resolveHookTargets(userHome).isEmpty())
     }
 }

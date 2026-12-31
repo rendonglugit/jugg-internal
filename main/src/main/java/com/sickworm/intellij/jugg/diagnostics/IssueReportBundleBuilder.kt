@@ -18,13 +18,18 @@ class IssueReportBundleBuilder(
         projectSummary: Map<String, Any?>,
         projectInfoDir: File? = null,
         logFiles: List<File>,
-        logFileLimit: Int,
+        standaloneLogDir: File? = null,
+        logFileLimit: Int = 10,
         logcat: String,
         hookDebugLog: File? = null,
         knownSecrets: Set<String> = emptySet(),
     ): List<IssueReportCandidate> = disabled()
 
     fun build(selectedPaths: Set<String>): IssueReportBundle = disabled()
+
+    companion object {
+        fun selectRecentLogFiles(logDir: File, standaloneLogDir: File? = null): List<File> = emptyList()
+    }
 
     private fun disabled(): Nothing =
         throw UnsupportedOperationException("Diagnostic collection and export are disabled in the local compilation edition.")

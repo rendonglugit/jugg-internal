@@ -4,10 +4,13 @@ import com.intellij.execution.ProgramRunnerUtil
 import com.intellij.execution.RunManager
 import com.intellij.execution.configurations.RunConfigurationBase
 import com.intellij.execution.executors.DefaultRunExecutor
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Computable
 import com.sickworm.intellij.jugg.compiler.ui.RunResult
 import com.sickworm.intellij.jugg.deploy.DeployFileManager
+import com.sickworm.intellij.jugg.deploy.IDeployHistoryManager
 import com.sickworm.intellij.jugg.deploy.run.ExportIncrementalApkHelper
 import com.sickworm.intellij.jugg.ide.JuggConfigurationType
 import com.sickworm.intellij.jugg.ide.JuggRunConfiguration
@@ -15,10 +18,16 @@ import com.sickworm.intellij.jugg.ide.JuggRunConfigurationOptions
 import com.sickworm.intellij.jugg.ide.bean.ConfirmResult
 import com.sickworm.intellij.jugg.ide.controlpanel.JuggEvent
 import com.sickworm.intellij.jugg.ide.logic.IJuggConfigurationRunner
+import com.sickworm.intellij.jugg.ide.logic.findJuggRunConfiguration
 import com.sickworm.intellij.jugg.ide.ui.CommonConfirmDialog
 import com.sickworm.intellij.jugg.ide.ui.JuggControlPanelController
-import com.sickworm.intellij.jugg.project.CompileContextManager
-import com.sickworm.intellij.jugg.project.TaskRunnerManager
+import com.sickworm.intellij.jugg.compiler.context.CompileContextManager
+import com.sickworm.intellij.jugg.gradle.compile.RemoteCommandExecutor
+import com.sickworm.intellij.jugg.ide.bean.JuggGradleCompileOptions
+import com.sickworm.intellij.jugg.ide.logic.toCompileOptions
+import com.sickworm.intellij.jugg.project.runtime.JuggPathManager
+import com.sickworm.intellij.jugg.project.runtime.TaskRunnerManager
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -31,7 +40,12 @@ class IdeaForceGradleCompileHelper(
     private val compileContextManager: CompileContextManager,
     private val logger: Logger,
     private val userActions: JuggControlPanelController? = null,
+    private val pathManager: JuggPathManager? = null,
+    private val deployHistoryManager: IDeployHistoryManager? = null,
+    private val exportIncrementalApkHelper: ExportIncrementalApkHelper,
 ) : ForceGradleCompileHelper() {
+
+    private val remoteCommandExecutor = RemoteCommandExecutor(logger)
 
     override fun executeGradleCompile(
         autoConfirm: Boolean,
@@ -89,14 +103,13 @@ class IdeaForceGradleCompileHelper(
             content,
             okButtonText = "Yes",
             negativeButtonText = "No",
-            leftButtonText = "Clean And Reinstall",
+            leftButtonText = "Just clean reinstall APK",
             linkActions = listOf(
-                CommonConfirmDialog.CustomLinkAction("Export incremental APK") {
-                    ExportIncrementalApkHelper(project, taskRunnerManager, deployFileManager, logger)
-                        .exportIncrementalApk(it, compileContextManager.compileContext)
+                CommonConfirmDialog.CustomLinkAction("Export incremental APK") { dialog ->
+                    exportIncrementalApkHelper.exportIncrementalApk(dialog)
                 }
             ),
-            checkBoxText = "clean gradle cache on fallback",
+            checkBoxText = "Clean Gradle cache on fallback",
             checkBoxSelectionAction = { isGradleCacheRefreshRequested = it },
         )
         recordFallbackConfirm(confirmResult)
@@ -128,6 +141,14 @@ class IdeaForceGradleCompileHelper(
         autoConfirm: Boolean,
         useCleanAndReinstall: Boolean,
     ): GradleCompileExecutionResult {
+        return executeGradleCompileBlockingForDevice(autoConfirm, useCleanAndReinstall, null)
+    }
+
+    override fun executeGradleCompileBlockingForDevice(
+        autoConfirm: Boolean,
+        useCleanAndReinstall: Boolean,
+        targetDeviceSerial: String?,
+    ): GradleCompileExecutionResult {
         ForceGradleCompileHelper.isGradleCacheRefreshNextTime = false
         if (!autoConfirm) {
             return GradleCompileExecutionResult(
@@ -142,7 +163,14 @@ class IdeaForceGradleCompileHelper(
         } else {
             ForceGradleCompileHelper.isForceGradleCompileNextTime = true
         }
-        val result = juggConfigurationRunner.runFirstConfiguration(isRpcMode = true)
+        val result = if (targetDeviceSerial == null) {
+            juggConfigurationRunner.runFirstConfiguration(isRpcMode = true)
+        } else {
+            juggConfigurationRunner.runFirstConfigurationWithSpec(
+                isRpcMode = true,
+                targetDeviceSerial = targetDeviceSerial,
+            )
+        }
         if (!result.isSuccess) {
             return GradleCompileExecutionResult(
                 status = "failed",
@@ -166,12 +194,10 @@ class IdeaForceGradleCompileHelper(
     }
 
     override fun resolveExecutionType(): String = "local"
-
-    override fun requestRemoteSshInfo(requestedBy: String, reason: String): RemoteSshInfoResult =
-        RemoteSshInfoResult(
-            approved = false,
-            message = "Remote SSH credentials are unavailable in the local-only edition.",
-        )
+    override fun resolveRemoteCommandTarget(): RemoteCommandTargetResolution =
+        RemoteCommandTargetResolution(available = false, errorMessage = "Remote commands disabled")
+    override fun executeRemoteCommand(command: String, timeoutSeconds: Int): RemoteCommandExecutionResult =
+        RemoteCommandExecutionResult(exitCode = -1, timedOut = false, target = "", remoteProjectPath = "", errorMessage = "Remote commands disabled")
 
     private fun tryRunFirstConfiguration(juggConfigurationRunner: IJuggConfigurationRunner, logger: Logger) {
         CoroutineScope(Dispatchers.IO).launch {
@@ -183,17 +209,32 @@ class IdeaForceGradleCompileHelper(
         }
     }
 
-    private fun resolveJuggRunConfigurationOptions(): JuggRunConfigurationOptions? {
-        val selected = RunManager.getInstance(project).selectedConfiguration?.configuration
-        if (selected is JuggRunConfiguration) {
-            return selected.state
+    private fun resolveJuggRunConfigurationOptions(
+        fullBuildInfo: com.sickworm.intellij.jugg.deploy.FullBuildInfo? = deployHistoryManager?.getFullBuildInfo(),
+    ): JuggRunConfigurationOptions? {
+        val runManager = RunManager.getInstance(project)
+        val selected = runManager.selectedConfiguration
+        val candidates = runManager.getConfigurationSettingsList(JuggConfigurationType::class.java)
+        val matched = findJuggRunConfiguration(
+            selectedSettings = selected,
+            candidateSettings = candidates,
+            fullBuildInfo = fullBuildInfo,
+            buildTargetOverride = null,
+        )?.first?.configuration
+        if (matched is JuggRunConfiguration) {
+            return matched.state
         }
-        val currentRunConfigurationList = RunManager.getInstance(project)
-            .getConfigurationSettingsList(JuggConfigurationType::class.java)
         @Suppress("UNCHECKED_CAST")
-        val runConfiguration = (currentRunConfigurationList.firstOrNull()?.configuration
-                as? RunConfigurationBase<JuggRunConfigurationOptions>)
-        return runConfiguration?.state
+        val fallback = (candidates.firstOrNull()?.configuration as? RunConfigurationBase<JuggRunConfigurationOptions>)
+        return fallback?.state
+    }
+
+    private fun <T> readRunManagerSafely(action: () -> T): T {
+        val application = ApplicationManager.getApplication()
+        if (application == null || application.isDispatchThread || application.isReadAccessAllowed) {
+            return action()
+        }
+        return application.runReadAction(Computable { action() })
     }
 
     private fun toExecutionResult(runResult: RunResult, detail: String): GradleCompileExecutionResult {
@@ -205,6 +246,7 @@ class IdeaForceGradleCompileHelper(
                 isCompileSuccess = runResult.isCompileSuccess,
                 isDeploySuccess = runResult.isDeploySuccess,
                 detail = detail,
+                targetDevices = runResult.targetDevices,
             )
         } else {
             val status = if (runResult.isCancel) "canceled" else "failed"
@@ -214,8 +256,16 @@ class IdeaForceGradleCompileHelper(
                 isCompileSuccess = runResult.isCompileSuccess,
                 isDeploySuccess = runResult.isDeploySuccess,
                 detail = detail,
+                targetDevices = runResult.targetDevices,
             )
         }
+    }
+
+    private fun resolveFailureMessage(status: String, detail: String): String {
+        return detail.lines()
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("No device found.") }
+            ?: "Gradle compile finished with status=$status."
     }
 
     private fun recordFallbackConfirm(result: ConfirmResult) {
@@ -232,13 +282,6 @@ class IdeaForceGradleCompileHelper(
             JuggEvent.Status.CANCELED
         }
         userActions?.recordUserAction(detail, "Confirm fallback", status)
-    }
-
-    private fun resolveFailureMessage(status: String, detail: String): String {
-        return detail.lines()
-            .map { it.trim() }
-            .firstOrNull { it.startsWith("No device found.") }
-            ?: "Gradle compile finished with status=$status."
     }
 
 }

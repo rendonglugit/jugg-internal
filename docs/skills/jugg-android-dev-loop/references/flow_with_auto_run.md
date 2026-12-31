@@ -2,6 +2,8 @@
 
 Use when `hasAutoRunEntry=true`. Full loop: modify → write auto-run code → deploy → auto-execute → verify.
 
+Use an IDEA or Standalone Runtime that advertises the deployment and observation tools used below. Check the connected Runtime with `jugg version`.
+
 > 📎 Supplementary reference: all auto-run entry code authoring rules (markers, wait logic, logging, navigation helpers) live in `guide_write_auto_run_entry_code.md`. Load on-demand at Step 2 or whenever auto-run code is edited.
 
 ---
@@ -30,7 +32,7 @@ Each step: **entry gate → action → exit checkpoint**. No advance until check
 
 ### Step 3: Deploy & Auto-Execute
 
-- **Entry**: Step 2 passed.
+- **Entry**: Step 2 passed. Before the first `deploy` in a newly created linked Git worktree or Google `repo --reference` checkout without a baseline (or when the user asked to preserve branch caches), follow `references/flow_compile_deploy.md` § Cross-Worktree & Branch-Switch Cache Reuse.
 - **Action**: Run `deploy`. App will launches and auto-run code executes automatically.
   - On error → load `error_patterns.md`, apply Error Reviewer.
   - On `NO_DEVICE` → stop, ask user.
@@ -46,7 +48,7 @@ Each step: **entry gate → action → exit checkpoint**. No advance until check
   | Method | Tool | When to Use |
   |--------|------|-------------|
   | UI verification | `view-locate`, `view-inspect`, `layout-dump` | UI changes visible on screen |
-  | Log verification | `adb logcat` with regex filter | Logic changes, data validation, auto-run output |
+  | Log verification | `wait-logs` (fallback: `adb logcat`) | Logic changes, data validation, auto-run output |
 
   **UI Verification Sub-flow**:
   1. Run `activity-stack` → confirm target page.
@@ -80,7 +82,7 @@ Each step: **entry gate → action → exit checkpoint**. No advance until check
 | Change Type | Primary Method | Secondary Method |
 |-------------|----------------|------------------|
 | Pure UI change | UI verification (`view-locate` etc.) | Log (auto-run confirms rendering) |
-| Pure logic change | Log verification (`adb logcat`) | UI (if logic affects display) |
+| Pure logic change | Log verification (`wait-logs`) | UI (if logic affects display) |
 | UI + logic change | Both UI and Log | — |
 
 ---

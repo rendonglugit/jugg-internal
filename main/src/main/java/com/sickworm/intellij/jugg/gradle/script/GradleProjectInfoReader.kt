@@ -1,8 +1,8 @@
 package com.sickworm.intellij.jugg.gradle.script
 
-import com.sickworm.intellij.jugg.project.data.*
-import com.sickworm.intellij.jugg.project.data.Dependency
-import com.sickworm.intellij.jugg.project.data.ModuleDependency
+import com.sickworm.intellij.jugg.project.info.*
+import com.sickworm.intellij.jugg.project.info.Dependency
+import com.sickworm.intellij.jugg.project.info.ModuleDependency
 import org.gradle.api.*
 import org.gradle.api.artifacts.*
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
@@ -31,6 +31,8 @@ class GradleProjectInfoReader(
     private var totalReadArtifacts = 0
     private var resolveArtifacts = 0
     private var printResolveDetail = false
+    private var hasLoggedProjectStateLockFallback = false
+    private val partialFailures: MutableList<String> = mutableListOf()
     private val taskGraphGroup: Map<Project, Set<String>> = try {
         rootProject.gradle.taskGraph.allTasks
             .groupBy { it.project }
@@ -45,6 +47,7 @@ class GradleProjectInfoReader(
     @Suppress("UNCHECKED_CAST")
     fun getProjectInfo(includeAndroidTestSourceSet: Boolean): JuggProjectInfo {
         TraceLogger.clear()
+        partialFailures.clear()
         var jetifierReadError: String? = null
         val isEnableJetifierValue = try {
             rootProject.findProperty("android.enableJetifier")
@@ -69,49 +72,58 @@ class GradleProjectInfoReader(
 
         val modules = mutableMapOf<String, ModuleInfo>()
         rootProject.subprojects.forEach { project: Project ->
-            val moduleInfo = getModuleInfo(project)
-            modules[moduleInfo.name] = moduleInfo
+            // Acquire each subproject's exclusive mutable state lock (Gradle 7+/9+ parallel builds)
+            // so reading configurations from another project's terminal task does not fail with IllegalResolutionException.
+            withProjectMutableState(project) {
+                val moduleInfo = getModuleInfo(project)
+                modules[moduleInfo.name] = moduleInfo
 
-            // Generate androidTest ModuleInfo only when the active build target includes androidTest sources.
-            if (includeAndroidTestSourceSet &&
-                moduleInfo.moduleType in listOf(ModuleInfo.Type.Application, ModuleInfo.Type.Library, ModuleInfo.Type.DynamicFeature)
-            ) {
-                try {
-                    val androidExt = reflector(project.extensions.getByName("android"))
-                    val sourceDirs = mutableListOf<File>()
-                    androidExt["sourceSets"]?.invoke("findByName", "androidTest")?.let { atSourceSet ->
-                        (atSourceSet.invoke("getJavaDirectories")?.value as? Collection<File>)
-                            ?.let { sourceDirs.addAll(it) }
-                        (atSourceSet.invoke("getKotlinDirectories")?.value as? Collection<File>)
-                            ?.let { sourceDirs.addAll(it) }
+                // Generate androidTest ModuleInfo only when the active build target includes androidTest sources.
+                if (includeAndroidTestSourceSet &&
+                    moduleInfo.moduleType in listOf(ModuleInfo.Type.Application, ModuleInfo.Type.Library, ModuleInfo.Type.DynamicFeature)
+                ) {
+                    try {
+                        val androidExt = reflector(project.extensions.getByName("android"))
+                        val sourceDirs = mutableListOf<File>()
+                        androidExt["sourceSets"]?.invoke("findByName", "androidTest")?.let { atSourceSet ->
+                            (atSourceSet.invoke("getJavaDirectories")?.value as? Collection<File>)
+                                ?.let { sourceDirs.addAll(it) }
+                            (atSourceSet.invoke("getKotlinDirectories")?.value as? Collection<File>)
+                                ?.let { sourceDirs.addAll(it) }
+                        }
+                        val testAppId = androidExt["defaultConfig"]["testApplicationId"]?.valueString
+                        val atDependencies = getDependenciesByConfig(
+                            project,
+                            "${moduleInfo.buildVariant}AndroidTestCompileClasspath",
+                            isAndroidDepend = true,
+                        )
+                        val testVariants = readTestVariants(androidExt)
+                        val androidTestModuleInfo = buildAndroidTestModuleInfo(
+                            appModuleInfo = moduleInfo,
+                            sourceDirs = sourceDirs.filter { it.exists() },
+                            libraryDependencies = atDependencies.filterIsInstance<LibraryDependency>(),
+                            moduleDependencies = atDependencies.filterIsInstance<ModuleDependency>(),
+                            testApplicationId = testAppId,
+                            kotlinModuleName = readKotlinModuleName(
+                                findKotlinTask(project, resolveAndroidTestBuildVariant(moduleInfo.buildVariant).camelCompat)
+                            ),
+                            variants = testVariants,
+                            signingConfigs = moduleInfo.signingConfigs
+                        )
+                        if (androidTestModuleInfo != null) {
+                            modules[androidTestModuleInfo.name] = androidTestModuleInfo
+                            println("Jugg: generated androidTest ModuleInfo for ${moduleInfo.name}: ${androidTestModuleInfo.name}")
+                        }
+                    } catch (e: Throwable) {
+                        recordPartialFailure(moduleInfo.name, "androidTest info", e)
                     }
-                    val testAppId = androidExt["defaultConfig"]["testApplicationId"]?.valueString
-                    val atDependencies = getDependenciesByConfig(
-                        project,
-                        "${moduleInfo.buildVariant}AndroidTestCompileClasspath",
-                        isAndroidDepend = true,
-                    )
-                    val androidTestModuleInfo = buildAndroidTestModuleInfo(
-                        appModuleInfo = moduleInfo,
-                        sourceDirs = sourceDirs.filter { it.exists() },
-                        libraryDependencies = atDependencies.filterIsInstance<LibraryDependency>(),
-                        moduleDependencies = atDependencies.filterIsInstance<ModuleDependency>(),
-                        testApplicationId = testAppId,
-                        kotlinModuleName = readKotlinModuleName(
-                            findKotlinTask(project, resolveAndroidTestBuildVariant(moduleInfo.buildVariant).camelCompat)
-                        ),
-                    )
-                    if (androidTestModuleInfo != null) {
-                        modules[androidTestModuleInfo.name] = androidTestModuleInfo
-                        println("Jugg: generated androidTest ModuleInfo for ${moduleInfo.name}: ${androidTestModuleInfo.name}")
-                    }
-                } catch (e: Throwable) {
-                    println("Jugg: get androidTest info for ${moduleInfo.name} failed: $e")
-                    printException(e)
                 }
             }
         }
 
+        if (partialFailures.isNotEmpty()) {
+            println("Jugg: WARNING: project info collection completed with ${partialFailures.size} partial failure(s): ${partialFailures.joinToString(", ")}")
+        }
         println("totalReadArtifacts $totalReadArtifacts, resolveArtifacts: $resolveArtifacts")
         TraceLogger.printAllCost()
 
@@ -119,6 +131,93 @@ class GradleProjectInfoReader(
             modules = modules,
             agpR8Classpath = null,
         )
+    }
+
+    private fun recordPartialFailure(moduleName: String, section: String, error: Throwable) {
+        partialFailures.add("$moduleName:$section")
+        println("Jugg: WARNING: get $section for $moduleName failed: $error")
+        printException(error)
+    }
+
+    private fun logProjectStateLockFallbackOnce(reason: String) {
+        if (hasLoggedProjectStateLockFallback) {
+            return
+        }
+        hasLoggedProjectStateLockFallback = true
+        println("Jugg: WARNING: project state lock handoff unavailable, falling back to direct read ($reason)")
+    }
+
+    /**
+     * Finds a public interface method to avoid illegal reflective access to package-private Gradle implementations on JDK 17+.
+     */
+    private fun findPublicInterfaceMethod(
+        clazz: Class<*>,
+        name: String,
+        vararg paramTypes: Class<*>,
+    ): java.lang.reflect.Method? {
+        val visited = mutableSetOf<Class<*>>()
+        val queue = java.util.ArrayDeque<Class<*>>()
+        queue.add(clazz)
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            if (!visited.add(current)) continue
+            if (current.isInterface && java.lang.reflect.Modifier.isPublic(current.modifiers)) {
+                try {
+                    return current.getMethod(name, *paramTypes)
+                } catch (_: NoSuchMethodException) {
+                    // Continue searching superinterfaces.
+                }
+            }
+            current.interfaces.forEach { queue.add(it) }
+            current.superclass?.let { queue.add(it) }
+        }
+        return null
+    }
+
+    /**
+     * Runs [action] under Gradle's exclusive project state lock when available (Gradle 7+/9+ parallel builds),
+     * falling back to direct execution on older Gradle versions or non-internal Project stubs.
+     */
+    private fun withProjectMutableState(project: Project, action: () -> Unit) {
+        val owner = try {
+            findPublicInterfaceMethod(project.javaClass, "getOwner")?.invoke(project)
+        } catch (e: Throwable) {
+            logProjectStateLockFallbackOnce("getOwner failed for ${project.path}: $e")
+            null
+        }
+        val fromMutableState = if (owner != null) {
+            findPublicInterfaceMethod(owner.javaClass, "fromMutableState", java.util.function.Function::class.java)
+        } else {
+            null
+        }
+        if (owner == null || fromMutableState == null) {
+            action()
+            return
+        }
+        var actionStarted = false
+        val callback = object : java.util.function.Function<Any, Any?> {
+            override fun apply(ignored: Any): Any? {
+                actionStarted = true
+                action()
+                return null
+            }
+        }
+        try {
+            fromMutableState.invoke(owner, callback)
+        } catch (e: java.lang.reflect.InvocationTargetException) {
+            val target = e.targetException ?: e
+            if (actionStarted) {
+                throw target
+            }
+            logProjectStateLockFallbackOnce("fromMutableState failed for ${project.path}: $target")
+            action()
+        } catch (e: Throwable) {
+            if (actionStarted) {
+                throw e
+            }
+            logProjectStateLockFallbackOnce("fromMutableState invoke failed for ${project.path}: $e")
+            action()
+        }
     }
 
     private fun hasKmpJvmTarget(project: Project): Boolean {
@@ -197,18 +296,7 @@ class GradleProjectInfoReader(
                 val assetDirs = mutableSetOf<File>()
                 var manifestFile: File? = null
 
-                val sourceSetsList = mutableListOf<Reflector>()
-                androidExt["sourceSets"]?.let { sourceSets ->
-                    // com.android.build.gradle.api.AndroidSourceSet
-                    val mainSourceSet = sourceSets.invoke("findByName", "main")
-                    if (mainSourceSet != null) {
-                        sourceSetsList.add(mainSourceSet)
-                    }
-                    val variantSourceSet = sourceSets.invoke("findByName", moduleInfo.buildVariant)
-                    if (variantSourceSet != null) {
-                        sourceSetsList.add(variantSourceSet)
-                    }
-                }
+                val sourceSetsList = resolveActiveSourceSets(androidExt, moduleInfo)
 
                 @Suppress("UNCHECKED_CAST")
                 sourceSetsList.forEach { sourceSets ->
@@ -240,12 +328,18 @@ class GradleProjectInfoReader(
                 val kotlinTaskName = "compile${buildVariantCapital}Kotlin"
                 val kotlinTask = findKotlinTask(project, buildVariantCapital)
                 if (kotlinTask != null) {
-                    // before 2.0, kotlin classpath is in pluginClasspath
-                    kotlinPlugins = (reflector(kotlinTask)["pluginClasspath"]?.value as? FileCollection)?.toList()
-                    // compat for Kotlin 2.0 which kotlin classpath is in not pluginClasspath
-                    val kotlinClasspath20 = (reflector(kotlinTask)["defaultCompilerClasspath\$kotlin_gradle_plugin_common"]?.value as? FileCollection)?.toList()
-                    if (kotlinClasspath20 != null) {
-                        kotlinPlugins = ((kotlinPlugins ?: emptyList()) + kotlinClasspath20).distinct()
+                    // Isolate plugin classpath resolution so an unresolved compiler-plugin config
+                    // never discards core Android module metadata (sourceDirs, compileSdk, namespace).
+                    try {
+                        // before 2.0, kotlin classpath is in pluginClasspath
+                        kotlinPlugins = (reflector(kotlinTask)["pluginClasspath"]?.value as? FileCollection)?.toList()
+                        // compat for Kotlin 2.0 which kotlin classpath is in not pluginClasspath
+                        val kotlinClasspath20 = (reflector(kotlinTask)["defaultCompilerClasspath\$kotlin_gradle_plugin_common"]?.value as? FileCollection)?.toList()
+                        if (kotlinClasspath20 != null) {
+                            kotlinPlugins = ((kotlinPlugins ?: emptyList()) + kotlinClasspath20).distinct()
+                        }
+                    } catch (e: Throwable) {
+                        recordPartialFailure(project.standardModuleName, "kotlin plugin classpath", e)
                     }
                     val kotlinCommonSourceDirs = readKotlinCommonSourceDirs(kotlinTask)
                     val kotlinFragments = readKotlinFragments(kotlinTask)
@@ -269,13 +363,17 @@ class GradleProjectInfoReader(
                 val kotlinPluginOptions = readKotlinPluginOptions(kotlinTask)
 
 
-                val kotlinExtensions: List<File>? = project.configurations.findByName("kotlin-extension")?.files?.toList()
+                val kotlinExtensions: List<File>? = try {
+                    project.configurations.findByName("kotlin-extension")?.files?.toList()
+                } catch (e: Throwable) {
+                    recordPartialFailure(project.standardModuleName, "kotlin-extension", e)
+                    null
+                }
 
                 @Suppress("UNCHECKED_CAST")
                 moduleInfo = moduleInfo.copy(
                     compileVersion = compileSdkVersion?.substringAfter("android-"),
                     buildToolsVersion = buildToolsVersion,
-                    minSdkVersion = defaultConfig["minSdkVersion"]["apiLevel"]?.valueString,
                     kotlinJvmTarget = kotlinJvmTarget,
                     kotlinModuleName = readKotlinModuleName(kotlinTask),
                     kotlinFreeCompilerArgs = kotlinFreeCompilerArgs,
@@ -303,8 +401,7 @@ class GradleProjectInfoReader(
                     isUseDataBinding = androidExt["buildFeatures"]["dataBinding"]?.value == true,
                 )
             } catch (e: Throwable) {
-                println("Jugg: get other info for ${project.standardModuleName} failed: $e")
-                printException(e)
+                recordPartialFailure(project.standardModuleName, "other info", e)
             }
         }
         if (!moduleType.isAndroidModule && project.plugins.hasPlugin("com.android.kotlin.multiplatform.library")) {
@@ -324,7 +421,9 @@ class GradleProjectInfoReader(
         val runtimeLibraryDependencies = getRuntimeLibraryDependencies(project, moduleInfo)
 
         TraceLogger.start("getDep")
-        try {
+        // Isolate each dependency group so a failure in auxiliary configs (e.g. annotationProcessor, kapt, ksp)
+        // never wipes out already-collected compile/runtime dependencies for the module.
+        val dependencies = try {
             TraceLogger.start("getCompile")
             var dependFilterName = if (moduleType.isAndroidModule) "${moduleInfo.buildVariant}CompileClasspath" else "compileClasspath"
             if (moduleType.isAndroidModule) {
@@ -334,40 +433,64 @@ class GradleProjectInfoReader(
                     dependFilterName = "CompileClasspath"
                 }
             }
-            val dependencies = getDependenciesByConfig(project, dependFilterName, isAndroidDepend = moduleType.isAndroidModule)
-            TraceLogger.end("getCompile")
-
-            val runtimeModuleDependencies = getRuntimeModuleDependencies(project, moduleInfo)
-
-            TraceLogger.start("getAnnotation")
-            val annotationProcessorDependencies = getDependenciesByConfig(project, "annotationProcessor", isAndroidDepend = false)
-            TraceLogger.end("getAnnotation")
-
-            TraceLogger.start("getKapt")
-            val kaptDependencies = getDependenciesByConfig(project, "kapt", isAndroidDepend = false)
-            TraceLogger.end("getKapt")
-
-            val coreLibraryDesugaring = getDependenciesByConfig(project, "coreLibraryDesugaring", isAndroidDepend = false, isGetByNewWay = true)
-
-            TraceLogger.start("getKsp")
-            val kspDependencies = getDependenciesByConfig(project, "ksp", isAndroidDepend = false)
-            TraceLogger.end("getKsp")
-
-            moduleInfo = moduleInfo.copy(
-                moduleDependencies = dependencies.filterIsInstance<ModuleDependency>(),
-                runtimeModuleDependencies = runtimeModuleDependencies,
-                libraryDependencies = dependencies.filterIsInstance<LibraryDependency>(),
-                runtimeLibraryDependencies = runtimeLibraryDependencies,
-                annotationProcessorDependencies = annotationProcessorDependencies.filterIsInstance<LibraryDependency>(),
-                kaptDependencies = kaptDependencies.filterIsInstance<LibraryDependency>(),
-                coreLibraryDesugaring = coreLibraryDesugaring.filterIsInstance<LibraryDependency>(),
-                kspInfo = kspDependencies.filterIsInstance<LibraryDependency>().takeIf { it.isNotEmpty() }
-                    ?.let { KspInfo(processorDependencies = it) },
-            )
+            getDependenciesByConfig(project, dependFilterName, isAndroidDepend = moduleType.isAndroidModule)
         } catch (e: Throwable) {
-            println("Jugg: get dependency info for ${project.standardModuleName} failed: $e")
-            printException(e)
+            recordPartialFailure(project.standardModuleName, "compile dependencies", e)
+            emptyList()
+        } finally {
+            TraceLogger.end("getCompile")
         }
+
+        val runtimeModuleDependencies = getRuntimeModuleDependencies(project, moduleInfo)
+
+        val annotationProcessorDependencies = try {
+            TraceLogger.start("getAnnotation")
+            getDependenciesByConfig(project, "annotationProcessor", isAndroidDepend = false)
+        } catch (e: Throwable) {
+            recordPartialFailure(project.standardModuleName, "annotationProcessor dependencies", e)
+            emptyList()
+        } finally {
+            TraceLogger.end("getAnnotation")
+        }
+
+        val kaptDependencies = try {
+            TraceLogger.start("getKapt")
+            getDependenciesByConfig(project, "kapt", isAndroidDepend = false)
+        } catch (e: Throwable) {
+            recordPartialFailure(project.standardModuleName, "kapt dependencies", e)
+            emptyList()
+        } finally {
+            TraceLogger.end("getKapt")
+        }
+
+        val coreLibraryDesugaring = try {
+            getDependenciesByConfig(project, "coreLibraryDesugaring", isAndroidDepend = false, isGetByNewWay = true)
+        } catch (e: Throwable) {
+            recordPartialFailure(project.standardModuleName, "coreLibraryDesugaring dependencies", e)
+            emptyList()
+        }
+
+        val kspDependencies = try {
+            TraceLogger.start("getKsp")
+            getDependenciesByConfig(project, "ksp", isAndroidDepend = false)
+        } catch (e: Throwable) {
+            recordPartialFailure(project.standardModuleName, "ksp dependencies", e)
+            emptyList()
+        } finally {
+            TraceLogger.end("getKsp")
+        }
+
+        moduleInfo = moduleInfo.copy(
+            moduleDependencies = dependencies.filterIsInstance<ModuleDependency>(),
+            runtimeModuleDependencies = runtimeModuleDependencies,
+            libraryDependencies = dependencies.filterIsInstance<LibraryDependency>(),
+            runtimeLibraryDependencies = runtimeLibraryDependencies,
+            annotationProcessorDependencies = annotationProcessorDependencies.filterIsInstance<LibraryDependency>(),
+            kaptDependencies = kaptDependencies.filterIsInstance<LibraryDependency>(),
+            coreLibraryDesugaring = coreLibraryDesugaring.filterIsInstance<LibraryDependency>(),
+            kspInfo = kspDependencies.filterIsInstance<LibraryDependency>().takeIf { it.isNotEmpty() }
+                ?.let { KspInfo(processorDependencies = it) },
+        )
         TraceLogger.end("getDep")
 
         moduleInfo = readKspTask(project, moduleInfo)
@@ -714,38 +837,20 @@ class GradleProjectInfoReader(
         val isApplication = moduleInfo.moduleType == ModuleInfo.Type.Application
         val isDynamicFeature = moduleInfo.moduleType == ModuleInfo.Type.DynamicFeature
         if (isApplication) {
-            signingConfigs = mutableListOf()
             // com.android.build.gradle.internal.dsl.BaseAppModuleExtension -> AppExtension ->
             // com.android.build.gradle.AbstractAppExtension.applicationVariants
             (androidExt["applicationVariants"]?.value as? Collection<*>)?.mapNotNull { obj ->
                 // com.android.build.gradle.api.ApplicationVariant
                 val variant = reflector(obj)
                 variants.add(Variant(
-                    variant["name"]?.valueString ?: return@mapNotNull null,
-                    variant["signingConfig"]["name"]?.valueString,
-                    readVariantMinifyEnabled(variant),
+                    name = variant["name"]?.valueString ?: return@mapNotNull null,
+                    signingConfigName = variant["signingConfig"]["name"]?.valueString,
+                    minSdkVersion = variant["mergedFlavor"]["minSdkVersion"]["apiLevel"]?.valueString,
+                    minifyEnabled = readVariantMinifyEnabled(variant),
                 ))
             }
 
-            // com.android.build.gradle.internal.dsl.BaseAppModuleExtension.signingConfigs
-            (androidExt["signingConfigs"]?.value as? Collection<*>)?.mapNotNull { obj ->
-                // com.android.builder.model.SigningConfig
-                // com.android.build.gradle.internal.api.ReadOnlySigningConfig
-                val signingConfig = reflector(obj)
-                signingConfigs.add(SigningConfig(
-                    signingConfig["name"]?.valueString ?: return@mapNotNull null,
-                    signingConfig["storeFile"]?.value as? File,
-                    signingConfig["storePassword"]?.valueString,
-                    signingConfig["keyAlias"]?.valueString,
-                    signingConfig["keyPassword"]?.valueString,
-                    signingConfig["storeType"]?.valueString,
-                    (signingConfig["isV1SigningEnabled"]?.value == true) || (signingConfig["enableV1Signing"]?.value == true),
-                    (signingConfig["isV2SigningEnabled"]?.value == true) || (signingConfig["enableV2Signing"]?.value == true),
-                    signingConfig["enableV3Signing"]?.value == true,
-                    signingConfig["enableV4Signing"]?.value == true,
-                    signingConfig["isSigningReady"]?.value == true,
-                ))
-            }
+            signingConfigs = readSigningConfigs(androidExt)
         } else if (isDynamicFeature) {
             // com.android.build.gradle.internal.dsl.DynamicFeatureExtension -> AppExtension ->
             // com.android.build.gradle.AbstractAppExtension.applicationVariants
@@ -754,22 +859,26 @@ class GradleProjectInfoReader(
                 val variant = reflector(obj)
                 variants.add(
                     Variant(
-                        variant["name"]?.valueString ?: return@mapNotNull null,
-                        variant["signingConfig"]["name"]?.valueString,
-                        readVariantMinifyEnabled(variant),
+                        name = variant["name"]?.valueString ?: return@mapNotNull null,
+                        signingConfigName = variant["signingConfig"]["name"]?.valueString,
+                        minSdkVersion = variant["mergedFlavor"]["minSdkVersion"]["apiLevel"]?.valueString,
+                        minifyEnabled = readVariantMinifyEnabled(variant),
                     )
                 )
             }
+            signingConfigs = readSigningConfigs(androidExt)
         } else {
             // com.android.build.gradle.api.LibraryVariant
             (androidExt["libraryVariants"]?.value as? Collection<*>)?.forEach { obj ->
                 val variant = reflector(obj)
                 variants.add(Variant(
-                    variant["name"]?.valueString ?: return@forEach,
-                    null,
-                    readVariantMinifyEnabled(variant),
+                    name = variant["name"]?.valueString ?: return@forEach,
+                    signingConfigName = null,
+                    minSdkVersion = variant["mergedFlavor"]["minSdkVersion"]["apiLevel"]?.valueString,
+                    minifyEnabled = readVariantMinifyEnabled(variant),
                 ))
             }
+            signingConfigs = readSigningConfigs(androidExt)
         }
 
         if (variants.isEmpty()) {
@@ -780,6 +889,8 @@ class GradleProjectInfoReader(
 
         return moduleInfo.copy(
             buildVariant = buildVariant,
+            minSdkVersion = variants.firstOrNull { it.name == buildVariant }?.minSdkVersion
+                ?: androidExt["defaultConfig"]["minSdkVersion"]["apiLevel"]?.valueString,
             variants = variants,
             signingConfigs = signingConfigs,
             buildPathInfo = ModuleBuildPathInfo(
@@ -789,6 +900,156 @@ class GradleProjectInfoReader(
                 buildDirRelativePath = project.layout.buildDirectory.get().asFile.relativeTo(ideProjectDir).path
             ),
         )
+    }
+
+    /**
+     * Collects all active AndroidSourceSets for [moduleInfo.buildVariant] in overlay order
+     * (main, buildType, product flavors, combined flavors, and variant).
+     */
+    private fun resolveActiveSourceSets(androidExt: Reflector, moduleInfo: ModuleInfo): List<Reflector> {
+        val sourceSets = androidExt["sourceSets"] ?: return emptyList()
+        val result = mutableListOf<Reflector>()
+        val seenNames = linkedSetOf<String>()
+
+        fun addByName(name: String?) {
+            if (name.isNullOrEmpty() || !seenNames.add(name)) {
+                return
+            }
+            val found = sourceSets.invoke("findByName", name)
+            if (found != null) {
+                result.add(found)
+            }
+        }
+
+        addByName("main")
+
+        val variantsKey = if (moduleInfo.moduleType == ModuleInfo.Type.Application ||
+            moduleInfo.moduleType == ModuleInfo.Type.DynamicFeature
+        ) {
+            "applicationVariants"
+        } else {
+            "libraryVariants"
+        }
+        val matchedVariant = (androidExt[variantsKey]?.value as? Collection<*>)
+            ?.map { reflector(it) }
+            ?.firstOrNull { it["name"]?.valueString == moduleInfo.buildVariant }
+
+        var addedFromVariant = false
+        if (matchedVariant != null) {
+            val variantSourceSets = matchedVariant["sourceSets"]?.value as? Collection<*>
+            if (variantSourceSets != null && variantSourceSets.isNotEmpty()) {
+                variantSourceSets.forEach { provider ->
+                    addByName(reflector(provider)["name"]?.valueString)
+                }
+                addedFromVariant = true
+            } else {
+                val buildTypeName = matchedVariant["buildType"]["name"]?.valueString
+                if (!buildTypeName.isNullOrEmpty()) {
+                    addByName(buildTypeName)
+                    addedFromVariant = true
+                }
+                val flavorList = matchedVariant["productFlavors"]?.value as? Collection<*>
+                if (flavorList != null && flavorList.isNotEmpty()) {
+                    flavorList.forEach { flavor ->
+                        addByName(reflector(flavor)["name"]?.valueString)
+                    }
+                    addedFromVariant = true
+                }
+            }
+        }
+
+        if (!addedFromVariant) {
+            val buildTypeNames = (androidExt["buildTypes"]?.value as? Collection<*>)
+                ?.mapNotNull { reflector(it)["name"]?.valueString }
+                .orEmpty()
+            val flavorNames = (androidExt["productFlavors"]?.value as? Collection<*>)
+                ?.mapNotNull { reflector(it)["name"]?.valueString }
+                .orEmpty()
+            val matchedBuildType = buildTypeNames
+                .filter { bt ->
+                    moduleInfo.buildVariant == bt || moduleInfo.buildVariant.endsWith(bt.camelCompat)
+                }
+                .maxByOrNullForKt14 { it.length }
+            if (matchedBuildType != null) {
+                addByName(matchedBuildType)
+                if (moduleInfo.buildVariant != matchedBuildType) {
+                    val flavorPrefix = moduleInfo.buildVariant.removeSuffix(matchedBuildType.camelCompat)
+                    matchFlavorSourceSetNames(flavorPrefix, flavorNames, isFirst = true).forEach {
+                        addByName(it)
+                    }
+                    addByName(flavorPrefix)
+                }
+            }
+        }
+
+        addByName(moduleInfo.buildVariant)
+        return result
+    }
+
+    private fun matchFlavorSourceSetNames(
+        remaining: String,
+        flavorNames: List<String>,
+        isFirst: Boolean
+    ): List<String> {
+        if (remaining.isEmpty()) {
+            return emptyList()
+        }
+        val candidates = flavorNames.sortedByDescending { it.length }
+        for (flavor in candidates) {
+            val token = if (isFirst) flavor else flavor.camelCompat
+            if (remaining == token) {
+                return listOf(flavor)
+            }
+            if (remaining.startsWith(token)) {
+                val tail = matchFlavorSourceSetNames(
+                    remaining.substring(token.length),
+                    flavorNames.filter { it != flavor },
+                    isFirst = false
+                )
+                if (tail.isNotEmpty()) {
+                    return listOf(flavor) + tail
+                }
+            }
+        }
+        return emptyList()
+    }
+
+    private fun readSigningConfigs(androidExt: Reflector): List<SigningConfig> {
+        val signingConfigs = mutableListOf<SigningConfig>()
+        // com.android.build.gradle.internal.dsl.BaseAppModuleExtension.signingConfigs
+        (androidExt["signingConfigs"]?.value as? Collection<*>)?.mapNotNull { obj ->
+            // com.android.builder.model.SigningConfig
+            // com.android.build.gradle.internal.api.ReadOnlySigningConfig
+            val signingConfig = reflector(obj)
+            signingConfigs.add(SigningConfig(
+                signingConfig["name"]?.valueString ?: return@mapNotNull null,
+                signingConfig["storeFile"]?.value as? File,
+                signingConfig["storePassword"]?.valueString,
+                signingConfig["keyAlias"]?.valueString,
+                signingConfig["keyPassword"]?.valueString,
+                signingConfig["storeType"]?.valueString,
+                (signingConfig["isV1SigningEnabled"]?.value == true) || (signingConfig["enableV1Signing"]?.value == true),
+                (signingConfig["isV2SigningEnabled"]?.value == true) || (signingConfig["enableV2Signing"]?.value == true),
+                signingConfig["enableV3Signing"]?.value == true,
+                signingConfig["enableV4Signing"]?.value == true,
+                signingConfig["isSigningReady"]?.value == true
+            ))
+        }
+        return signingConfigs
+    }
+
+    private fun readTestVariants(androidExt: Reflector): List<Variant> {
+        val variants = mutableListOf<Variant>()
+        (androidExt["testVariants"]?.value as? Collection<*>)?.mapNotNull { obj ->
+            val variant = reflector(obj)
+            variants.add(Variant(
+                name = variant["name"]?.valueString ?: return@mapNotNull null,
+                signingConfigName = variant["signingConfig"]["name"]?.valueString,
+                minSdkVersion = variant["mergedFlavor"]["minSdkVersion"]["apiLevel"]?.valueString,
+                minifyEnabled = readVariantMinifyEnabled(variant)
+            ))
+        }
+        return variants
     }
 
     /**
@@ -2151,6 +2412,8 @@ class GradleProjectInfoReader(
             moduleDependencies: List<ModuleDependency> = emptyList(),
             testApplicationId: String?,
             kotlinModuleName: String? = null,
+            variants: List<Variant> = emptyList(),
+            signingConfigs: List<SigningConfig>? = null
         ): ModuleInfo? {
             if (sourceDirs.isEmpty()) return null
             val ownerPackage = appModuleInfo.applicationId ?: appModuleInfo.namespace ?: return null
@@ -2179,8 +2442,8 @@ class GradleProjectInfoReader(
                 kaptDependencies = emptyList(),
                 moduleDependencies = (listOf(ModuleDependency(appModuleInfo.name)) + moduleDependencies)
                     .distinctBy { it.moduleName },
-                variants = emptyList(),
-                signingConfigs = null,
+                variants = variants,
+                signingConfigs = signingConfigs
             )
         }
 

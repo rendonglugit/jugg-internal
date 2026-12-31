@@ -6,8 +6,8 @@ import com.sickworm.intellij.jugg.compiler.isWindows
 import com.sickworm.intellij.jugg.gradle.script.GradleApplicationInjector
 import com.sickworm.intellij.jugg.gradle.script.GradleProjectInfoReaderManager
 import com.sickworm.intellij.jugg.ide.bean.JuggSettings
-import com.sickworm.intellij.jugg.project.data.ModuleBuildPathInfo
-import com.sickworm.intellij.jugg.project.JuggPathManager
+import com.sickworm.intellij.jugg.project.info.ModuleBuildPathInfo
+import com.sickworm.intellij.jugg.project.runtime.JuggPathManager
 import java.io.File
 import kotlin.math.max
 
@@ -126,6 +126,7 @@ class SyncFileCommand(
             // Windows rsync engines cannot reliably dereference links outside the transfer tree.
             return listOf("-av", "--delete") + (if (isWindows) emptyList() else listOf("--copy-unsafe-links")) + listOf(
                 "--include=$dotGradlePath/", "--include=$dotGradlePath/jugg/",
+                "--exclude=$dotGradlePath/jugg/${JuggPathManager.RUN_CONFIGURATION_INIT_FILE_NAME}",
                 "--include=$dotGradlePath/jugg/**", "--exclude=$dotGradlePath/**",
                 "--include=$buildDirPath/", "--include=$buildDirPath/jugg/",
                 "--include=$buildDirPath/jugg/config/", "--include=$buildDirPath/jugg/config/**",
@@ -148,6 +149,8 @@ open class CompileProjectCommand(
     private val logger: Logger? = null,
     private val buildTarget: BuildTarget = BuildTarget.APP,
     private val libraryTestApkGradleTasks: List<String> = emptyList(),
+    private val compileEnv: List<String>? = null,
+    private val isRemote: Boolean = false,
 ) : BaseSshCommand() {
 
     val isNormalGradleCommand: Boolean = isNormalGradleCommand(compileCommand)
@@ -167,7 +170,12 @@ open class CompileProjectCommand(
         var suffix = ""
         if (isNormalGradleCommand) {
             suffix += ConfigurationCacheCompatHelper.getDisableArgsIfEnabled(
-                File(localProjectPath), compileCommand, logger)
+                File(localProjectPath),
+                compileCommand,
+                logger,
+                compileEnv = compileEnv,
+                includeUserGradleProperties = !isRemote,
+            )
             suffix += GradleDaemonArgHelper.getDisableArgsIfEnabled(compileCommand)
             suffix += buildTarget.gradlePropertyArgument()
             suffix += libraryTestTasksGradlePropertyArgument()
@@ -403,6 +411,8 @@ class DiffLibraryChangesCommand(
     incDeployTimes: Int,
     localProjectPath: String = projectPath,
     buildTarget: BuildTarget,
+    compileEnv: List<String>? = null,
+    isRemote: Boolean = false,
 ) : CompileProjectCommand(
     "./gradlew --dry-run" +
             " -P${GradleProjectInfoReaderManager.PARAM_DIFF_MODE}=true" +
@@ -411,6 +421,8 @@ class DiffLibraryChangesCommand(
     initGradleFileRelativePath,
     localProjectPath = localProjectPath,
     buildTarget = buildTarget,
+    compileEnv = compileEnv,
+    isRemote = isRemote,
 )
 
 /**
